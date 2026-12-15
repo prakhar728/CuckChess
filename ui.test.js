@@ -41,39 +41,7 @@ test(
       }
       throw Error($('#panel').textContent + ' / ' + $('#toast').textContent)
     }
-    // Use real browser modules so a missing import fails the test.
-    for (const name of [
-      'window',
-      'document',
-      'location',
-      'history',
-      'sessionStorage',
-      'localStorage',
-      'matchMedia',
-      'fetch',
-      'confirm',
-      'navigator',
-      'Image',
-      'WebSocket',
-    ]) {
-      const old = Object.getOwnPropertyDescriptor(globalThis, name)
-      Object.defineProperty(globalThis, name, { value: w[name], configurable: true, writable: true })
-      t.after(() => {
-        if (old) Object.defineProperty(globalThis, name, old)
-        else delete globalThis[name]
-      })
-    }
-    const schedule = globalThis.setInterval,
-      timers = []
-    globalThis.setInterval = (...args) => {
-      const id = schedule(...args)
-      timers.push(id)
-      return id
-    }
-    t.after(() => {
-      timers.forEach(clearInterval)
-      globalThis.setInterval = schedule
-    })
+    bindBrowser(t, w)
     await import('./public/app.js')
     await until(() => $('#join'))
     assert.match($('#join').textContent, /Connect wallet/)
@@ -104,3 +72,96 @@ test(
     assert.ok($('#join'))
   },
 )
+
+function bindBrowser(t, w) {
+  // Use real browser modules so a missing import fails the test.
+  for (const name of [
+    'window',
+    'document',
+    'location',
+    'history',
+    'sessionStorage',
+    'localStorage',
+    'matchMedia',
+    'fetch',
+    'confirm',
+    'navigator',
+    'Image',
+    'WebSocket',
+  ]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { value: w[name], configurable: true, writable: true })
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, name, old)
+      else delete globalThis[name]
+    })
+  }
+  const schedule = globalThis.setInterval,
+    timers = []
+  globalThis.setInterval = (...args) => {
+    const id = schedule(...args)
+    timers.push(id)
+    return id
+  }
+  t.after(() => {
+    timers.forEach(clearInterval)
+    globalThis.setInterval = schedule
+  })
+}
+
+for (const altered of [false, true]) {
+  test(
+    altered
+      ? 'Devnet replay rejects altered moves'
+      : 'Devnet spectator sees the settlement and can replay every charge without a wallet',
+    async (t) => {
+      const { window: w } = new JSDOM(readFileSync('public/index.html', 'utf8'), {
+        url: 'http://127.0.0.1/#devnet',
+        runScripts: 'outside-only',
+      })
+      t.after(() => w.close())
+      const data = JSON.parse(readFileSync('public/devnet.json', 'utf8'))
+      if (altered) data.receipt.record.moves[0][3] = 20
+      const requests = []
+      w.fetch = async (path) => {
+        requests.push(path)
+        return Response.json(data)
+      }
+      w.matchMedia = () => ({ matches: true })
+      bindBrowser(t, w)
+      await import('./public/app.js?replay=' + altered)
+      const $ = (selector) => w.document.querySelector(selector)
+      for (
+        let i = 0;
+        i < 100 && !$('#proofAmount') && !$('#panel').textContent.includes('unavailable');
+        i++
+      )
+        await wait(15)
+      assert.deepEqual(requests, ['/devnet.json'])
+      if (altered) {
+        assert.match($('#panel').textContent, /Replay unavailable/)
+        assert.equal($('#proofLinks'), null)
+        return
+      }
+      assert.equal($('#proofStatus')?.textContent, 'Checkmate · Black wins', $('#panel').textContent)
+      assert.equal(
+        $('#proofLinks a').href,
+        'https://explorer.solana.com/tx/' + data.transactions.at(-1) + '?cluster=devnet',
+      )
+      assert.deepEqual(
+        [...w.document.querySelectorAll('#proofBalances span')].map((x) => x.textContent),
+        ['White 44.80', 'Black 55.20', 'Vault 0.00'],
+      )
+      assert.equal($('#next').disabled, true)
+      assert.ok($('.cell.checked'))
+      for (const n of [4, 3, 2, 1, 0]) {
+        assert.equal($('#proofAmount').textContent, 'Pot · 10.' + n + '0')
+        $('#prev').click()
+      }
+      assert.equal($('#prev').disabled, true)
+      assert.equal($('.cell.checked'), null)
+      $('#next').click()
+      assert.equal($('#proofAmount').textContent, 'Pot · 10.10')
+    },
+  )
+}

@@ -2,11 +2,13 @@
 
 Play a game of chess or give your seat to Codex, Claude, or a built-in bot. Spectators can follow the board, replay the moves and see how much of the game each side delegated.
 
-**Beta scope.** Solana wallets sign a login message. The game has no deposits, withdrawals or real-money bets. The server records test credits in PostgreSQL. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
+**Beta scope.** Solana wallets sign a login message. The regular queues have no deposits, withdrawals or real-money bets. The server records test credits in PostgreSQL. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
 
 ## Solana escrow proof of concept
 
 The [Anchor program](programs/cuckchess/src/lib.rs) and [x402 test harness](chain/README.md) exercise fully funded games separately from the default web queues. Run the isolated demo to play four legal moves, sign per-move authorizations, and settle a 10.40 practice-token pot. Only the program’s free test mint is accepted.
+
+[Replay the Devnet game locally](http://127.0.0.1:4173/#devnet) after starting the server. The scripted game ended in Fool’s Mate. See the [program](https://explorer.solana.com/address/HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3?cluster=devnet), [settlement](https://explorer.solana.com/tx/3jkqQ1ioURZS6F5eRuCh7z6cFXcaSM6Dds6rREGW8MJcjNYc8niv3sM2JwvMXT5jeooqcNxm8EaGA4sY1ypg1PYU?cluster=devnet) and [read-only verification steps](chain/README.md#verify-the-public-match). Spectators need no wallet. The program relies on a referee for the chess result.
 
 ## Run locally
 
@@ -20,6 +22,8 @@ npm start
 ```
 
 Open [CuckChess locally](http://127.0.0.1:4173). Start with **Play myself** or **Auto bots**. A casual game can fill an empty seat with a bot after 5.5 seconds. For a two-person test, use two different wallets in separate browser profiles, click **Challenge a friend**, and open the copied link in the second profile. A local link works on the same machine. Public play requires a reachable HTTPS origin.
+
+The [local live preview](http://127.0.0.1:4173/?live=1) reloads on frontend file changes while the tab is visible, signed out and idle. Restart the server for backend changes.
 
 The local server uses embedded PostgreSQL via PGlite in `.db/` and an in-process request limiter by default. Set `DATABASE_URL` and `REDIS_URL` to use external PostgreSQL and Redis. Local mode is single process. Do not start two referees on one data directory.
 

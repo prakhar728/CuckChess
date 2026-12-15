@@ -1,7 +1,7 @@
 import { profiles, sharing } from './players.js'
 import http from 'node:http'
 import { randomBytes, randomInt, createHash, verify as verifySig, createPublicKey } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import {
   start,
   auto,
@@ -11,6 +11,7 @@ import {
   advance,
   fen,
   recordOf,
+  stable,
   exhausted,
   release,
 } from './public/game.js'
@@ -21,16 +22,6 @@ const encode = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64')
 const token = () => randomBytes(20).toString('hex')
 const ensure = (ok, message) => {
   if (!ok) throw Error(message)
-}
-// JSONB may reorder keys. Hash a stable encoding so a replay survives storage.
-function stable(_key, value) {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((k) => [k, value[k]]),
-      )
-    : value
 }
 export const digest = (data) => createHash('sha256').update(JSON.stringify(data, stable)).digest('hex')
 export function arena({
@@ -577,6 +568,7 @@ export function handler(handle, port, origin = '') {
       }
       if (path === 'healthz') return send(200, { ok: true })
       const type = {
+        'devnet.json': 'application/json',
         'skill.md': 'text/markdown; charset=utf-8',
         'index.html': 'text/html',
         'app.js': 'text/javascript',
@@ -587,6 +579,14 @@ export function handler(handle, port, origin = '') {
         'style.css': 'text/css',
         'type.woff2': 'font/woff2',
         'mono.woff2': 'font/woff2',
+      }
+      if (path === 'preview-version' && !origin && req.socket.remoteAddress === '127.0.0.1') {
+        const times = await Promise.all(
+          Object.keys(type).map(
+            async (name) => (await stat(new URL('./public/' + name, import.meta.url))).mtimeMs,
+          ),
+        )
+        return send(200, { version: digest(times) })
       }
       if (!Object.hasOwn(type, path)) return send(404, { error: 'Missing' })
       const bytes = await readFile(new URL('./public/' + path, import.meta.url))

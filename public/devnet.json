@@ -1,0 +1,90 @@
+{
+  "cluster": "devnet",
+  "program": "HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3",
+  "mint": "q8tNau3uqcw3sbdLZbkFJYdaJcEvL5rbuGFaAqpn15n",
+  "match": "C5AaQPWymREYNHLiJtCdfcxjco1VwJTW5newsmPjA4ng",
+  "vault": "7crWuR7cJsAojNhjZMwabqjaeJ3nLnn6q6jZKTdp1zXC",
+  "transactions": [
+    "2KVp3NcjBpkrnkSJiG5FAfiXiNekGBsDMqxX3MgzrCj6nSJtkiMFUBKC9aWCkR324Cnn2gDqkXquS4KbBwDp8jcm",
+    "42dGv2iQ5YhziWNpvdTBCgw6brWynni8eVS3oESyKVDUGBaBitfWHzQgxZVBheFjYrqK9cbxnbnbEuGdDQJDgXon",
+    "4hXJc3jZG2wWBNUzwr18ENKe7x2KBkc4HLbFs5qFtL2DdZCB65ZntWgicJhaiSHauzuggeJbY27iQs2AvCALGtLi",
+    "3VL4WuXgYAc4WcxMqCpcWw71CymdacssjMuj23NkZWG9BNJHZpAcZb2REDLx2Gysq4cgWRRVHKV2KLxQ9vTTFCAh",
+    "2EWyqJHJyGxgCHH1Hzf3qCD9uep5guDoGarB7zw93ZWB5kkBgS72QxR6ZaAWQ5tz5t7b7Vi3aAbtg2zpLJ1qHybr",
+    "3jkqQ1ioURZS6F5eRuCh7z6cFXcaSM6Dds6rREGW8MJcjNYc8niv3sM2JwvMXT5jeooqcNxm8EaGA4sY1ypg1PYU"
+  ],
+  "balances": [
+    44.8,
+    55.2,
+    0
+  ],
+  "receipt": {
+    "record": {
+      "version": 3,
+      "id": "d74a698d5a166ec7",
+      "teams": [
+        {
+          "manual": true,
+          "bot": 0,
+          "order": 0,
+          "source": "player"
+        },
+        {
+          "manual": true,
+          "bot": 0,
+          "order": 0,
+          "source": "player"
+        }
+      ],
+      "points": 100,
+      "moves": [
+        [
+          "f2f3",
+          false,
+          0,
+          1,
+          true
+        ],
+        [
+          "e7e5",
+          false,
+          0,
+          1,
+          true
+        ],
+        [
+          "g2g4",
+          false,
+          0,
+          1,
+          true
+        ],
+        [
+          "d8h4",
+          false,
+          0,
+          1,
+          true
+        ]
+      ],
+      "result": [
+        1,
+        "Checkmate"
+      ]
+    },
+    "sha256": "a225d29e506995c3e0d70de7aa20a5b2d9246ad07eb99e85cf487ee183509916"
+  },
+  "vouchers": [
+    {
+      "channelId": "3smvbRRAWaWF9gjMBWyYFycqqSWnz2Agm13BEW9TyFkL",
+      "expiresAt": 1797374594,
+      "maxClaimableAmount": "200000",
+      "signature": "28bCYtWTSYdBvfZ6jmDqLwDnchvacNnwoUGJMQtr2MkRCSnSJ7Uq7NP95KmFVaZ3iYVnxungznBdYWWfAbTtT9e1"
+    },
+    {
+      "channelId": "An2Zr17sAmxZfih8c6aUWZSwJx66Gxqmv6T3pCPFRMyV",
+      "expiresAt": 1797374594,
+      "maxClaimableAmount": "200000",
+      "signature": "5K3nBcyMGHPCinUKhpkGGmMEYiQfj814qSeoueX8RJBzvxqSbRjGvN1bM5cEMQiBzWAJsfTqF2RASzDSXoX8fqN"
+    }
+  ]
+}

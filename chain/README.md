@@ -2,6 +2,20 @@
 
 This is an opt-in development path. The regular browser queues still use the PostgreSQL practice ledger. Nothing in this module accepts real USDC. The on-chain program only accepts a six-decimal SPL practice mint derived from the program itself. Anyone can mint practice tokens with the faucet.
 
+## Verify the public match
+
+The [program](https://explorer.solana.com/address/HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3?cluster=devnet) was [deployed on Devnet](https://explorer.solana.com/tx/2jr5w4qy1V6JX5gCPL71cYqGEpy48GhHR1n47mfs6iEa3FssAERiNSMw158HtbAp9u1oexernDidQfy1gTdNjn2Y?cluster=devnet). Two disposable test players signed the same 10-token cap. Each started with 50 and committed 5 at entry. The moves 1. f3 e5 2. g4 Qh4# added 0.40. The [settlement](https://explorer.solana.com/tx/3jkqQ1ioURZS6F5eRuCh7z6cFXcaSM6Dds6rREGW8MJcjNYc8niv3sM2JwvMXT5jeooqcNxm8EaGA4sY1ypg1PYU?cluster=devnet) paid Black the 10.40 pot and returned each side’s unused 4.80. The final balances were White 44.80, Black 55.20 and vault 0.00.
+
+The [match account](https://explorer.solana.com/address/C5AaQPWymREYNHLiJtCdfcxjco1VwJTW5newsmPjA4ng?cluster=devnet) stores the SHA-256 digest of the game record. The [saved evidence](../public/devnet.json) also includes the transaction signatures and two cumulative vouchers. To verify against finalized Devnet data, run these commands from the repository root with Node 24.
+
+```sh
+npm ci --ignore-scripts
+npm ci --prefix chain --ignore-scripts
+node chain/verify-devnet.js
+```
+
+This read-only check replays the moves, compares the program-owned account with the receipt, reconstructs both Ed25519 instructions and the settlement, and verifies each token account’s change in the settlement transaction. It needs no keys. Devnet history may expire or reset. The browser replay checks the pinned evidence and recomputes the game record locally, without querying a live RPC.
+
 ## Run the local proof
 
 Use Node 24, Rust, and the Solana CLI with cargo-build-sbf (tested with Agave 4.3.2, platform tools 1.57). From the repository root run
@@ -42,6 +56,7 @@ solana-keygen new --silent --no-bip39-passphrase -o target/deploy/test-payer.jso
 solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/v3/cuckchess.so
 # In a second terminal, from the same checkout
 npm --prefix chain run demo:local
+node chain/verify-devnet.js --local
 ```
 
 For an already deployed Devnet program, fund the dedicated test payer with Devnet SOL and run `npm --prefix chain run demo:devnet`. The script pins the RPC and checks the genesis hash. It creates disposable participants and a match, sponsors account rent and fees, verifies both SPL balances and the receipt hash, and writes public evidence to target/devnet-receipt.json. This is an explicit test transaction run. CI never deploys or uses these keys.

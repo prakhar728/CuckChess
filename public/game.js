@@ -315,6 +315,16 @@ export function exhausted(g) {
   if (!g.result && g.teams[t].budget && g.spent[t] >= g.teams[t].budget)
     g.result = [1 - t, 'Out of tokens']
 }
+// JSONB may reorder keys. Hash a stable encoding so a replay survives storage.
+export function stable(_key, value) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((k) => [k, value[k]]),
+      )
+    : value
+}
 export function recordOf(g) {
   return {
     version: 3,

@@ -2,6 +2,8 @@ import { shareText, resultStats } from './social.js'
 import { createWallet, submit, cost, credits, validCap, b64 } from './wallet.js'
 import {
   agents,
+  stable,
+  recordOf,
   orders,
   position,
   play,
@@ -50,7 +52,8 @@ let paused = false,
   active = false
 const names = { codex: 'Codex', claude: 'Claude', demo: 'Demo', custom: 'Custom' }
 const nameOf = (t) => names[t.provider] || agents[t.bot]
-const seat = (g, i) => (g.manual[i] ? 'Human' : nameOf(g.teams[i]))
+const seat = (g, i) =>
+  location.hash === '#devnet' ? 'Scripted' : g.manual[i] ? 'Human' : nameOf(g.teams[i])
 const face = (t) => '<span class="face b' + t.bot + '">' + avatar(t.bot) + '</span>'
 const button = (id, text, cls = 'plain') =>
   '<button class="' + cls + '" id="' + id + '">' + text + '</button>'
@@ -562,6 +565,11 @@ function setup() {
             (human ? button('challenge', 'Challenge a friend') : '')) +
         '</div>',
     )
+    if (!room)
+      $('panel').insertAdjacentHTML(
+        'beforeend',
+        '<a class="proofLink" href="/#devnet" target="_blank" rel="noopener">Replay the Devnet settlement ↗</a>',
+      )
     if ($('ranked'))
       $('ranked').onclick = () => {
         ranked = !ranked
@@ -1137,7 +1145,115 @@ window.addEventListener('focus', async () => {
       }
     } catch {}
 })
+async function devnetReplay() {
+  document.querySelector('.wallet').hidden = true
+  $('panel').innerHTML = title('Loading replay…', 'Checking the saved receipt.')
+  const response = await fetch('/devnet.json')
+  if (!response.ok) throw Error('Devnet receipt unavailable')
+  const evidence = await response.json()
+  const { record: r, sha256 } = evidence.receipt
+  async function digest(data) {
+    const encoded = new TextEncoder().encode(JSON.stringify(data, stable))
+    const raw = await crypto.subtle.digest('SHA-256', encoded)
+    return Array.from(new Uint8Array(raw), (n) => n.toString(16).padStart(2, '0')).join('')
+  }
+  // Pin this specific public demo, including its Explorer links and balances.
+  const expected = 'ddfcc266b3f6c00a7acb03d1ca37ab65d82392a2bedcf8893af154b884d4f705'
+  if (evidence.cluster !== 'devnet' || r.version !== 3 || (await digest(evidence)) !== expected)
+    throw Error('Invalid Devnet evidence')
+  game = start(r.teams, r.points, r.id)
+  for (const [move, , , fee] of r.moves) {
+    const m = game.ms.find((x) => uci(x) === move)
+    if (!m || game.result || fee !== cost(game.points, game.history.length)) throw Error('Invalid move')
+    advance(game, m)
+  }
+  if (!game.result || (await digest(recordOf(game))) !== sha256) throw Error('Invalid receipt')
+  const n = game.history.length
+  $('panel').innerHTML =
+    '<div class="eyebrow">Solana Devnet · Escrow demo</div>' +
+    title(
+      'Four moves to mate.',
+      'A scripted game with practice tokens. Each player deposited 10 and committed 5 at the start.',
+    ) +
+    '<div class="proofPot"><div class="row"><strong id="proofMove"></strong><b id="proofAmount"></b></div><p id="proofStatus"></p></div>' +
+    '<div class="replay">' +
+    button('prev', icon('left'), 'small') +
+    '<input id="seek" aria-label="Replay position" type="range" min="0" max="' +
+    n +
+    '" value="' +
+    n +
+    '">' +
+    button('next', icon('right'), 'small') +
+    '</div>' +
+    '<div class="formlabel">Final balances <span class="tiny">Started at 50 each</span></div><div id="proofBalances"></div>' +
+    '<p class="caption">The referee submitted both players’ last signed vouchers in one settlement. The escrow returned unused tokens and paid the pot to Black.</p>' +
+    '<div id="proofLinks"></div>' +
+    button('again', 'Back to arena', 'primary')
+  const links = [
+    ['Settlement', 'tx', evidence.transactions.at(-1)],
+    ['Match account', 'address', evidence.match],
+    ['Program', 'address', evidence.program],
+  ]
+  for (const [name, kind, key] of links) {
+    const a = document.createElement('a')
+    a.textContent = name + ' ↗'
+    a.href = 'https://explorer.solana.com/' + kind + '/' + encodeURIComponent(key) + '?cluster=devnet'
+    a.target = '_blank'
+    a.rel = 'noopener noreferrer'
+    $('proofLinks').appendChild(a)
+  }
+  for (const [i, label] of ['White', 'Black', 'Vault'].entries()) {
+    const line = document.createElement('span')
+    line.textContent = label + ' ' + evidence.balances[i].toFixed(2)
+    $('proofBalances').appendChild(line)
+  }
+  const seek = $('seek')
+  const render = () => {
+    const k = (idxReplay = Number(seek.value))
+    draw(game, k)
+    $('prev').disabled = k === 0
+    $('next').disabled = k === n
+    $('proofMove').textContent = k
+      ? (k % 2 ? 'White' : 'Black') + ' · ' + game.history[k - 1].san
+      : 'Opening position'
+    $('proofAmount').textContent =
+      'Pot · ' +
+      credits(
+        game.paid.reduce((a, b) => a + b, 0) - game.history.slice(k).reduce((sum, h) => sum + h.fee, 0),
+      )
+    $('proofStatus').textContent =
+      k === n
+        ? 'Checkmate · Black wins'
+        : k
+          ? 'Move ' + k + ' of ' + n + ' · 0.10 added'
+          : 'Two entries · 5 each'
+  }
+  $('prev').ariaLabel = 'Previous move'
+  $('next').ariaLabel = 'Next move'
+  $('prev').onclick = () => {
+    seek.stepDown()
+    render()
+  }
+  $('next').onclick = () => {
+    seek.stepUp()
+    render()
+  }
+  $('again').onclick = () => location.assign('/')
+  seek.oninput = render
+  render()
+}
+
 async function init() {
+  if (location.hash === '#devnet') {
+    try {
+      await devnetReplay()
+    } catch {
+      $('panel').innerHTML =
+        title('Replay unavailable.', 'The saved Devnet receipt could not be verified.') +
+        '<a href="/">Back to the arena</a>'
+    }
+    return
+  }
   try {
     const params = new URLSearchParams(location.search)
     if (watch) {
@@ -1316,6 +1432,8 @@ $('tables').onclick = async () => {
   try {
     const data = await api('lobby')
     container.replaceChildren()
+    add('h3', 'Solana Devnet')
+    add('a', 'Replay the escrow demo ↗', '/#devnet')
     add('h3', 'Live games')
     if (!data.live.length) add('p', 'No public matches in progress.')
     for (const g of data.live)
@@ -1342,3 +1460,34 @@ $('tables').onclick = async () => {
 }
 
 init()
+
+// Keep local design previews current without interrupting a match or signing prompt.
+if (inviteParams.get('live') === '1' && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  let version,
+    checking = false
+  const safe = () =>
+    !document.hidden &&
+    !active &&
+    !waiting &&
+    !room &&
+    !watch &&
+    !document.querySelector('dialog[open], input:focus, select:focus') &&
+    !profile.address
+  async function refreshPreview() {
+    if (checking || !safe()) return
+    checking = true
+    try {
+      const response = await fetch('/preview-version', { cache: 'no-store' })
+      if (!response.ok) return
+      const current = (await response.json()).version
+      version ??= current
+      if (version !== current && safe()) location.reload()
+    } catch {
+      // Retry when the local server is back.
+    } finally {
+      checking = false
+    }
+  }
+  refreshPreview()
+  setInterval(refreshPreview, 1800)
+}
