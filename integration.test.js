@@ -170,3 +170,65 @@ test(
     assert.equal((await api('', 'lobby')).leaders[0].rating >= 1212, true)
   },
 )
+
+test(
+  'two independent simulated CLI processes sign a complete paid-in-test-credits game',
+  { timeout: 30000 },
+  async (t) => {
+    const { writeFile, symlink } = await import('node:fs/promises')
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    const run = promisify(execFile)
+    const dir = await mkdtemp(join(tmpdir(), 'cc-fakes-'))
+    const server = await startServer({ port: 0, dir: 'memory://' })
+    t.after(async () => {
+      await server.stop()
+      await rm(dir, { force: true, recursive: true })
+    })
+    const base = 'http://127.0.0.1:' + server.port
+    // Only the fixtures and Node are on the PATH. No installed CLI or account is used.
+    await symlink(process.execPath, join(dir, 'node'))
+    const fixture = `#!/usr/bin/env node
+ const prompt=require('node:fs').readFileSync(0,'utf8')
+ if(process.env.CC_JOIN)throw Error('Ticket leaked')
+ const fen=prompt.split(' FEN: ')[1].split(' Legal: ')[0].split(' ')
+ const move=['f2f3','e7e5','g2g4','d8h4'][2*(Number(fen[5])-1)+Number(fen[1]==='b')]
+ if(!prompt.split(' Legal: ')[1].includes(move))throw Error('Move unavailable')
+ const usage={input_tokens:10,output_tokens:2}
+ if(process.argv[1].endsWith('codex')){
+   console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:move}}))
+   console.log(JSON.stringify({type:'turn.completed',usage}))
+ }else console.log(JSON.stringify({result:move,usage}))
+ `
+    async function api(key, action, body = {}) {
+      const res = await fetch(base + '/api/' + action, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      assert.ok(res.ok)
+      return res.json()
+    }
+    const results = await Promise.all(
+      ['codex', 'claude'].map(async (provider) => {
+        await writeFile(join(dir, provider), fixture, { mode: 0o700 })
+        const wallet = identity()
+        const guest = await api('', 'session')
+        const msg = await api(guest.token, 'wallet-challenge', { address: wallet.address })
+        const account = await api(guest.token, 'wallet-login', { signature: wallet.proof(msg) })
+        const { ticket } = await api(account.token, 'ticket', { provider, budget: 1000, points: 100 })
+        const { stdout } = await run(process.execPath, ['agent.js', provider, '1000', '10'], {
+          env: { CC_ORIGIN: base, CC_JOIN: ticket, PATH: dir, TMPDIR: dir },
+          timeout: 18000,
+        })
+        const receipt = JSON.parse(stdout.trim().split('\n').at(-1))
+        assert.match(stdout, /\/#watch\//)
+        assert.deepEqual(receipt.record.result, [1, 'Checkmate'])
+        assert.deepEqual(verify(receipt).reported, [24, 24])
+        assert.deepEqual(verify(receipt).playPoints, [52, 52])
+        return receipt.sha256
+      }),
+    )
+    assert.equal(results[0], results[1])
+  },
+)

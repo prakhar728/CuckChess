@@ -30,3 +30,12 @@ jobs:
           TEST_REDIS_URL: redis://127.0.0.1:6379
       - run: docker compose --env-file .env.example config --quiet
       - run: docker build -t cuckchess:ci .
+      - name: Boot the complete beta and check its public routes
+        run: |
+          docker compose --env-file .env.example up --build --wait --wait-timeout 90
+          curl --fail --silent http://127.0.0.1:4173/healthz | grep '"ok":true'
+          curl --fail --silent http://127.0.0.1:4173/ | grep CuckChess
+          curl --fail --silent -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:4173/api/session | grep -q '"passes":5'
+      - name: Stop containers
+        if: always()
+        run: docker compose --env-file .env.example down
