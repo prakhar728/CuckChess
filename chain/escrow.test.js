@@ -203,3 +203,24 @@ test('actual HTTP 402 round trip rejects tampering and concurrent replay before 
   f.run(f.judge, ...settlement(m, game.receipt(), game.latest()))
   assert.deepEqual(f.balances(), [44.8, 55.2, 0])
 })
+
+test('odd plies charge white once more, and expired vouchers cannot race a timeout', async () => {
+  const f = await fixture()
+  const m = f.read()
+  // Scholar's mate. White commits 5.40 and Black commits 5.30.
+  const game = await moves(f, ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6', 'h5f7'])
+  assert.deepEqual(game.receipt().record.result, [0, 'Checkmate'])
+  assert.deepEqual(
+    game.latest().map((v) => v.maxClaimableAmount),
+    ['400000', '300000'],
+  )
+  f.run(f.judge, ...settlement(m, game.receipt(), game.latest()))
+  assert.deepEqual(f.balances(), [55.3, 44.7, 0])
+  const stale = await fixture(),
+    g = await moves(stale, mate)
+  const pending = settlement(stale.read(), g.receipt(), g.latest())
+  stale.expire(3600)
+  assert.throws(() => stale.run(stale.judge, ...pending), /Clock/)
+  stale.run(stale.white, refund(stale.m))
+  assert.deepEqual(stale.balances(), [50, 50, 0])
+})

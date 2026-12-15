@@ -53,12 +53,25 @@ jobs:
             chain/package-lock.json
       - name: Install Solana build tools
         run: |
-          curl --fail --location --retry 3 https://github.com/anza-xyz/agave/releases/download/v3.0.13/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$RUNNER_TEMP/solana.tar.bz2"
-          echo "5dfd42a8f4a2c6319c4dcf4790582aa28573825fe1cb8475c70e497ffa0aabd6  $RUNNER_TEMP/solana.tar.bz2" | sha256sum --check
+          curl --fail --location --retry 3 https://github.com/anza-xyz/agave/releases/download/v4.3.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$RUNNER_TEMP/solana.tar.bz2"
+          echo "5c9599d7fa397375df69d58e8d4f550ee45463dd6d1ecad9e5a1f053ce8e0933  $RUNNER_TEMP/solana.tar.bz2" | sha256sum --check
           tar -xjf "$RUNNER_TEMP/solana.tar.bz2" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
       - run: npm ci --ignore-scripts && npm ci --prefix chain --ignore-scripts
       - run: cargo test --locked
-      - run: cargo build-sbf -- --locked
+      - run: cargo build-sbf --arch v0 -- --locked
       - run: npm --prefix chain test
       - run: npm --prefix chain run demo
+      - name: Compile SBPF v3 and run a local validator match
+        run: |
+          cargo build-sbf --arch v3 --sbf-out-dir target/v3 -- --locked
+          solana-keygen new --silent --no-bip39-passphrase -o target/deploy/test-payer.json
+          solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/v3/cuckchess.so --quiet &
+          validator=$!
+          trap 'kill "$validator" || true' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:16899/health 2>/dev/null | grep -q ok; then break; fi
+            kill -0 "$validator" || exit 1
+            sleep 1
+          done
+          npm --prefix chain run demo:local

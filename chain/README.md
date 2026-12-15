@@ -4,13 +4,13 @@ This is an opt-in development path. The regular browser queues still use the Pos
 
 ## Run the local proof
 
-Use Node 24, Rust, and the Solana CLI with cargo-build-sbf (tested with Agave 3.0.13, platform tools 1.51). From the repository root run
+Use Node 24, Rust, and the Solana CLI with cargo-build-sbf (tested with Agave 4.3.2, platform tools 1.57). From the repository root run
 
 ```sh
 npm ci --ignore-scripts
 npm ci --prefix chain --ignore-scripts
 cargo test --locked
-cargo build-sbf -- --locked
+cargo build-sbf --arch v0 -- --locked
 npm --prefix chain test
 npm --prefix chain run demo
 ```
@@ -35,9 +35,11 @@ The referee is trusted for the result, termination reason and final ply count. A
 The SDK in client.js builds the Anchor instructions and verifies the match account discriminator, owner, mint and PDA. The payer file below must be a dedicated disposable test key. It is ignored by Git. Keep all keys private.
 
 ```sh
+# Build for current validators. The LiteSVM tests above use the older v0 format.
+cargo build-sbf --arch v3 --sbf-out-dir target/v3 -- --locked
 # On a fresh checkout only, skip this step if the dedicated payer already exists.
 solana-keygen new --silent --no-bip39-passphrase -o target/deploy/test-payer.json
-solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/deploy/cuckchess.so
+solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/v3/cuckchess.so
 # In a second terminal, from the same checkout
 npm --prefix chain run demo:local
 ```

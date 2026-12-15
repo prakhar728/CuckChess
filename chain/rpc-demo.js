@@ -1,5 +1,7 @@
 // Uses only a dedicated test payer and freshly generated match participants.
 // Does not use a configured Solana CLI wallet, endpoint or environment key.
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { Connection, Keypair, Transaction, SystemProgram } from '@solana/web3.js'
@@ -72,8 +74,42 @@ await send(judge, startMatch(terms))
 const m = await read()
 assert.equal(m.state, 2)
 const game = referee(m)
-for (const [ply, move] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries())
-  await play(game.handle, m, agents[ply % 2], { ply, move })
+// Exercise the HTTP challenge and retry boundary on loopback. The only
+// requests sent to the public RPC are the setup, start and settlement calls.
+const http = createServer(async (req, res) => {
+  try {
+    assert.equal(req.method, 'POST')
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const out = await game.handle(
+      new Request('http://127.0.0.1' + req.url, {
+        method: 'POST',
+        headers: req.headers,
+        body: Buffer.concat(chunks),
+      }),
+    )
+    res.writeHead(out.status, Object.fromEntries(out.headers))
+    res.end(await out.text())
+  } catch {
+    res.writeHead(400)
+    res.end()
+  }
+})
+http.listen(0, '127.0.0.1')
+await once(http, 'listening')
+try {
+  const post = async (request) => {
+    const resource = new URL(request.url)
+    const url = 'http://127.0.0.1:' + http.address().port + resource.pathname + resource.search
+    return fetch(url, { method: 'POST', headers: request.headers, body: await request.text() })
+  }
+  for (const [ply, move] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries()) {
+    const { paid } = await play(post, m, agents[ply % 2], { ply, move })
+    console.log(move, 'pot', (paid[0] + paid[1]) / 10)
+  }
+} finally {
+  http.close()
+}
 await send(judge, ...settlement(m, game.receipt(), game.latest()))
 const balances = await Promise.all(
   [...m.players.map(ata), m.vault].map(

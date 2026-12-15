@@ -1,14 +1,21 @@
 // Resume the dedicated Devnet loader buffer. Never take an arbitrary RPC, mint or payer.
 import { readFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
-import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js'
+import {
+  Connection,
+  SystemProgram,
+  Keypair,
+  PublicKey,
+  Transaction,
+  TransactionInstruction,
+} from '@solana/web3.js'
 import assert from 'node:assert/strict'
 import { PROGRAM } from './client.js'
 const file = (n) => readFileSync(new URL('../target/deploy/' + n, import.meta.url))
 const signer = (n) => Keypair.fromSecretKey(Buffer.from(JSON.parse(file(n + '.json'))))
 const payer = signer('test-payer'),
-  buffer = signer('devnet-buffer').publicKey
-const binary = file('cuckchess.so')
+  buffer = signer('upload-v3').publicKey
+const binary = file('../v3/cuckchess.so')
 const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111')
 const connection = new Connection('https://api.devnet.solana.com', {
   commitment: 'confirmed',
@@ -29,6 +36,45 @@ assert.equal(
   'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
 )
 assert.ok(PROGRAM.equals(signer('cuckchess-keypair').publicKey))
+assert.equal(binary.readUInt32LE(48), 3, 'Expected SBPF v3')
+if (process.argv.includes('--init')) {
+  const [existing, program] = await retry(() => connection.getMultipleAccountsInfo([buffer, PROGRAM]))
+  assert.ok(!program, 'Already deployed')
+  if (!existing) {
+    const space = binary.length + 37
+    const lamports = await retry(() => connection.getMinimumBalanceForRentExemption(space))
+    assert.ok(lamports > 0 && lamports < 3000000000)
+    const latest = await retry(() => connection.getLatestBlockhash('finalized'))
+    const create = new Transaction({
+      feePayer: payer.publicKey,
+      recentBlockhash: latest.blockhash,
+    }).add(
+      SystemProgram.createAccount({
+        fromPubkey: payer.publicKey,
+        newAccountPubkey: buffer,
+        programId: loader,
+        lamports,
+        space,
+      }),
+      new TransactionInstruction({
+        programId: loader,
+        keys: [
+          { pubkey: buffer, isWritable: true, isSigner: false },
+          { pubkey: payer.publicKey, isWritable: false, isSigner: false },
+        ],
+        data: Buffer.alloc(4),
+      }),
+    )
+    create.sign(payer, signer('upload-v3'))
+    console.log(
+      'Buffer',
+      await retry(() =>
+        connection.sendRawTransaction(create.serialize(), { preflightCommitment: 'confirmed' }),
+      ),
+    )
+    await wait(2500)
+  }
+}
 async function missing() {
   const [a, program] = await retry(() => connection.getMultipleAccountsInfo([buffer, PROGRAM]))
   assert.ok(!program, 'Program is already deployed')
@@ -74,18 +120,18 @@ async function upload({ bytes, offset }, blockhash) {
 let pending = await missing()
 console.log('Missing blocks', pending.length)
 if (process.argv.includes('--probe') && pending.length) {
-  const { blockhash } = await retry(() => connection.getLatestBlockhash())
+  const { blockhash } = await retry(() => connection.getLatestBlockhash('confirmed'))
   console.log('First block', await upload(pending[0], blockhash))
 } else {
   for (let pass = 0; pending.length && pass < 4; pass++) {
     const start = pending.length
     while (pending.length) {
-      const { blockhash } = await retry(() => connection.getLatestBlockhash())
-      const batch = pending.splice(0, 45)
+      const { blockhash } = await retry(() => connection.getLatestBlockhash('confirmed'))
+      const batch = pending.splice(0, 32)
       const running = new Set()
       const sent = []
       for (const part of batch) {
-        if (running.size >= 10) await Promise.race(running)
+        if (running.size >= 9) await Promise.race(running)
         const task = upload(part, blockhash)
           .then(
             (sig) => sent.push(sig),
@@ -93,7 +139,7 @@ if (process.argv.includes('--probe') && pending.length) {
           )
           .finally(() => running.delete(task))
         running.add(task)
-        await wait(390)
+        await wait(600)
       }
       await Promise.all(running)
       console.log('Submitted', sent.length, 'of', batch.length, 'remaining', pending.length)
