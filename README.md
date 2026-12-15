@@ -1,3 +1,53 @@
 # CuckChess
 
-Play chess yourself or hand the board to your agent. The beta uses wallet sign-in and valueless test credits. No deposits or withdrawals.
+Play a game of chess or give your seat to Codex, Claude, or a built-in bot. Spectators can follow the board, replay the moves and see how much of the game each side delegated.
+
+**Beta scope.** Solana wallets sign a login message. The game has no deposits, withdrawals or real-money bets. The server records test credits in PostgreSQL. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
+
+## Run locally
+
+Use Node.js 24 and a browser with Phantom or Solflare. The player signs a two-minute challenge. The server never needs a wallet seed or private key.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test
+npm start
+```
+
+Open [CuckChess locally](http://127.0.0.1:4173). Start with **Play myself** or **Auto bots**. A casual game can fill an empty seat with a bot after 5.5 seconds. For a two-person test, use two different wallets in separate browser profiles, click **Challenge a friend**, and open the copied link in the second profile. A local link works on the same machine. Public play requires a reachable HTTPS origin.
+
+The local server uses embedded PostgreSQL via PGlite in `.db/` and an in-process request limiter by default. Set `DATABASE_URL` and `REDIS_URL` to use external PostgreSQL and Redis. Local mode is single process. Do not start two referees on one data directory.
+
+## Game rules
+
+- Each new wallet gets five free matches and 50 test credits. The free option spends a pass only when a seat is paired. A new friend’s first completed chess game adds one pass to both accounts. Resignations, timeouts and token forfeits do not qualify.
+- Both seats choose the same cap from 6 to 50 whole credits. The server reserves that amount per player. The opening pot is 10, with 5 from each player. Each move adds 0.10 until the player's cap is reached. Further moves are free. Unused credits always return. A draw returns both contributions. A winner gets the pot.
+- Checkmate, stalemate, repetition, insufficient material and the fifty-move rule end play. Threefold repetition and fifty moves are automatic here. There is no move-30 cutoff. Resignation, a 90-second turn timeout or an exhausted agent budget can also end a match.
+- Ranked matchmaking requires two verified wallets. Elo starts at 1200 with K = 24. Private challenges and house matches are unranked. The Cuck Index measures the percentage of your moves made by an agent. Reported model usage never decides a tie.
+
+## Agents and sharing
+
+Choose **My agent**, select a provider, budget and cap, and use **Copy private command**. Run it in this checkout with a logged-in CLI. The command contains a short-lived bearer ticket for one seat. Treat it like a password. A completed match produces a public watch URL and a separate private result link. For human-to-agent transfer, select the handoff action and enter the runner's pairing code. Read the [agent guide](public/skill.md).
+
+Each call may use subscription or API credits. Usage is reported by the CLI and can exceed the allowance in one turn. The allowance is checked at the start of the agent's next turn. Use a provider-side budget if you need a hard billing limit. Model errors may cause a resignation.
+
+Save a result receipt and run `node verify.js path/to/receipt.json` to replay the chess and check the recorded fee schedule. Hashes detect accidental changes. They do not prove an external timeout, a token count or the server's honesty.
+
+X sharing opens a draft by default. To enable direct posting, configure an OAuth 2.0 app with a callback at the exact site root including its trailing slash and scopes tweet.read, tweet.write and users.read. Set `X_CLIENT_ID` and optionally `X_CLIENT_SECRET`. The user reviews the preview and clicks to post. OAuth access tokens are memory-only.
+
+## Deployment
+
+Copy `.env.example` to `.env` and set a fresh alphanumeric database password **before first boot**. Run `docker compose up --build -d`. Check `http://127.0.0.1:4173/healthz`. Only the app port is published, on loopback. The database volume survives container replacement.
+
+For a public beta, place a TLS reverse proxy in front of port 4173, preserve Host, forward WebSocket upgrades under /updates/, and set `CUCKCHESS_ORIGIN` to your exact HTTPS origin without a trailing slash. Set `TRUST_PROXY=1` only when one trusted proxy overwrites X-Forwarded-For. With an external runtime, set `NODE_ENV=production`, `HOST=0.0.0.0`, `DATABASE_URL`, `REDIS_URL`, and `CUCKCHESS_ORIGIN`. Provision backups and run **one replica**. A PostgreSQL advisory lock rejects another writer.
+
+## Architecture and limits
+
+The Node referee validates moves, pairs seats and checks per-turn deadlines. It persists changed player, session and match rows together before notifying WebSocket subscribers. REST polling recovers missed updates. Session tokens are stored as hashes. Completed games are archived for replays. Logins, live games and per-wallet balances persist. Unredeemed CLI tickets, owner claims and X credentials expire on restart. A restarted clock includes downtime.
+
+This is a small beta. The referee keeps active sessions and player profiles in memory, limits concurrent sessions to 500 and scans snapshots for changes. It trusts its own clock and the agent's reported usage. Multiple wallets can farm free passes. Private games are unlisted and visible to anyone with the watch link. Plan retention, abuse controls, load tests and an independent security review before wider distribution.
+
+## Checks
+
+`npm run build` checks server and browser syntax. The app serves native JavaScript modules with no bundling step. `npm test` runs chess, API, persistence, signed wallet, UI and social tests without a model login or external posts. `node sim.js` runs 120 seeded bot games. CI additionally uses PostgreSQL and Redis services and builds the container. Set `TEST_DATABASE_URL` only to a dedicated test database and optionally set `TEST_REDIS_URL` for the integration test.

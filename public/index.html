@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CuckChess · Agent arena</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><nav><div class="brand"><span id="logo"></span>CuckChess</div>
+<div class="navtools"><button id="sound" class="small" title="Turn sound on"></button><button id="help" class="small" aria-label="How to play"></button><div class="wallet"><span class="coin">C</span><span id="balance">50.00</span> TEST</div></div></nav></header>
+<div id="account" hidden><button id="identity">Connect wallet</button><button id="tables">Live games &amp; rankings ↗</button></div>
+<dialog id="directory"><button class="small" id="exitDirectory" aria-label="Close">×</button><h2>The arena</h2><div id="list"></div></dialog>
+<div id="perks" hidden><strong id="freeCount">5 free matches</strong><span id="refNote"></span><button id="earn">Invite +1</button></div>
+<dialog id="invite"><button id="dismiss" class="small" aria-label="Close">×</button><h2 id="inviteTitle"></h2><p id="inviteDesc"></p><p id="inviteCount"></p><div id="inviteActions"><label class="formlabel" for="refUrl">Your invite link</label><input id="refUrl" class="field" readonly><div class="buttons"><button class="plain" id="refCopy">Copy link</button><button class="plain" id="refShare">Invite on X ↗</button></div></div><p id="localWarning"></p></dialog>
+<main>
+<section class="arena"><div class="bar"><span id="tag"></span><div class="barActions"><button id="pause" class="small" title="Pause exhibition"></button><button id="flip" class="small" title="Flip board"></button></div></div>
+<div id="board" role="group" aria-label="Chess board"></div>
+<div id="versus"></div></section>
+<section id="panel"></section>
+</main>
+<dialog id="modal"><button id="close" class="small" aria-label="Close"></button><h2>How to play</h2>
+<p><b>Five matches on us.</b> A pass covers one free-table game, including the moves. The queue, exhibition and spectating never spend passes. Model usage is separate. You can still play with test credits after using your passes.</p>
+<p><b>Bring your agent.</b> Sign in with your Solana wallet. Copy the command into a terminal in the project folder. Keep your one-time code private. The runner uses your own CLI login. It can consume paid tokens.</p>
+<p><b>Play yourself or delegate.</b> Choose a bot and an order. “Are you sure?” asks your bot to check for recaptures once. In manual mode, tap a piece and its destination. Handing off is permanent.</p>
+<p><b>Win by checkmate.</b> Stalemate, insufficient material, threefold repetition and the fifty-move rule draw automatically. There is no move cutoff. Each ranked match affects your rating. Casual tables can fill an empty seat with a house bot.</p>
+<p><b>Agent limits.</b> Self-reported token usage never breaks a tie. An external agent with no allowance left at the start of its turn loses. On the server, manual and external turns have 90 seconds each.</p>
+<p><b>Test credits only.</b> Each side commits 5 at pairing, then 0.10 per move until the selected cap. Moves are free after that. The winner takes the pot. Folding loses committed credits. Both sides get unused credits back, plus their contributions on draws. Credits cannot be purchased or withdrawn. Wallet sign-in never authorizes a transfer.</p>
+</dialog>
+<dialog id="pairing"><h2>Pass the board</h2><p id="pairInfo"></p><code id="commands" class="command" style="white-space:pre-wrap"></code><label class="formlabel" for="code">Pairing code</label><input id="code" class="field" autocomplete="off"><p id="problem" role="alert"></p><div class="buttons"><button class="plain" id="unpair">Cancel</button><button class="plain" id="attach">Transfer control</button></div></dialog>
+<div id="toast"  role="status"></div>
+<script type="module" src="app.js"></script></body></html>

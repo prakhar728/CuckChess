@@ -1,0 +1,23 @@
+{
+  "name": "cuckchess",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test.js integration.test.js ui.test.js",
+    "build": "node --check public/app.js && node --check arena.js && node --check runtime.js && node --check agent.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "bs58": "6.0.0",
+    "ioredis": "6.2.0",
+    "pg": "8.23.1",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "jsdom": "29.1.1"
+  }
+}

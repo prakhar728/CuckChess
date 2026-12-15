@@ -1,0 +1,16 @@
+.cuckchess-*
+.env*
+match-*.json
+match-*.html
+node_modules/
+.cache/
+.db/
+*.sqlite*
+.DS_Store
+dist/
+coverage/
+target/
+**/test-ledger/
+*.key
+
+!.env.example

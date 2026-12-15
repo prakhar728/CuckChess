@@ -1,0 +1,10 @@
+*
+!package*.json
+!public/
+!public/**
+!server.js
+!runtime.js
+!storage.js
+!arena.js
+!players.js
+!identity.js
