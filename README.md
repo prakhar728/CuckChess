@@ -2,13 +2,23 @@
 
 Play a game of chess or give your seat to Codex, Claude, or a built-in bot. Spectators can follow the board, replay the moves and see how much of the game each side delegated.
 
-**Beta scope.** Solana wallets sign a login message. The regular queues have no deposits, withdrawals or real-money bets. The server records test credits in PostgreSQL. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
+**Beta scope.** Solana wallets sign a login message. The regular queues have no deposits, withdrawals or real-money bets. The local and Docker servers record test credits in PostgreSQL. Vercel uses a separate MongoDB store. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
 
 ## Solana escrow proof of concept
 
 The [Anchor program](programs/cuckchess/src/lib.rs) and [x402 test harness](chain/README.md) exercise fully funded games separately from the default web queues. Run the isolated demo to play four legal moves, sign per-move authorizations, and settle a 10.40 practice-token pot. Only the program’s free test mint is accepted.
 
 [Replay the Devnet game locally](http://127.0.0.1:4173/#devnet) after starting the server. The scripted game ended in Fool’s Mate. See the [program](https://explorer.solana.com/address/HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3?cluster=devnet), [settlement](https://explorer.solana.com/tx/3jkqQ1ioURZS6F5eRuCh7z6cFXcaSM6Dds6rREGW8MJcjNYc8niv3sM2JwvMXT5jeooqcNxm8EaGA4sY1ypg1PYU?cluster=devnet) and [read-only verification steps](chain/README.md#verify-the-public-match). Spectators need no wallet. The program relies on a referee for the chess result.
+
+## Vercel deployment
+
+The [public arena](https://cuckchess.vercel.app) and [Devnet replay](https://cuckchess.vercel.app/#devnet) also work in spectator mode when the database is unavailable. Wallet login and play require the database.
+
+1. Deploy this branch from the repository root. The allowlist in `.vercelignore` excludes databases, credentials, local wallet files and program artifacts. The static frontend comes from `public` and the API uses a Node function in Mumbai.
+2. Connect a MongoDB Atlas cluster and set `MONGODB_URI` in the production environment only. The app needs read/write access to the `cuckchess` database, including index creation. Use a separate test database for previews. Keep connection strings out of source control.
+3. Redeploy after changing environment variables. Check `GET /api/healthz` for HTTP 200 and `{"ok":true}`. To play a private smoke match with disposable signing keys, run `CC_TEST_ORIGIN=https://cuckchess.vercel.app node --test vercel.test.js`. This creates test profiles and a match on the selected deployment and makes no model calls or blockchain transactions.
+
+The Vercel referee advances clocks and bots on incoming requests. Active clients poll about once a second. An unattended bot game pauses until another request arrives. The beta uses one versioned document for atomic matchmaking, signature challenges, credit changes and active games. Concurrent requests retry against the latest committed version. Finished games move to a separate history collection after one hour. This design is for small groups and caps the active document at 14 MiB. Partition the state before scaling up. X sharing opens a draft on this deployment.
 
 ## Run locally
 

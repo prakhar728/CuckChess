@@ -699,8 +699,10 @@ function request(action, body, headers = {}) {
     body: JSON.stringify(body),
   })
 }
+let pollingOnly = false
 async function api(action, body = {}) {
   const r = await request(action, body)
+  if (r.headers.get('x-arena-updates') === 'poll') pollingOnly = true
   const data = await r.json()
   if (!r.ok) throw Error(data.error)
   return data
@@ -1334,7 +1336,32 @@ async function init() {
     }
     home()
   } catch {
-    $('panel').innerHTML = title('Server offline.', 'Check your connection and reload to try again.')
+    // The signed Devnet replay and exhibition don't depend on matchmaking.
+    document.querySelector('.wallet').hidden = true
+    $('account').hidden = true
+    $('perks').hidden = true
+    exhibition()
+    clearInterval(interval)
+    interval = setInterval(() => {
+      if (paused || document.hidden) return
+      if (demo.result || demo.history.length >= 40) exhibition()
+      else {
+        auto(demo)
+        draw(demo)
+      }
+    }, 2050)
+    $('panel').innerHTML =
+      '<div class="eyebrow">CuckChess · Exhibition</div>' +
+      title('Outsource chess.', 'Your agent plays. You take the credit.') +
+      '<p>Watch Blitz play Oracle, or step through a four-move checkmate settled on Solana Devnet with practice tokens.</p>' +
+      button('replayDevnet', 'Replay the Devnet match', 'primary') +
+      '<p class="caption">Multiplayer is temporarily unavailable. You can watch without connecting a wallet.</p>' +
+      button('retryArena', 'Retry connection', 'plain')
+    $('replayDevnet').onclick = () => {
+      location.hash = 'devnet'
+      location.reload()
+    }
+    $('retryArena').onclick = () => location.reload()
   }
 }
 let socket, retry, subscription
@@ -1346,7 +1373,7 @@ function stopUpdates() {
   old?.close()
 }
 function subscribe(id) {
-  if (!window.WebSocket || subscription === id || !active) return
+  if (pollingOnly || !window.WebSocket || subscription === id || !active) return
   stopUpdates()
   subscription = id
   const ws = new WebSocket(
@@ -1364,7 +1391,7 @@ function subscribe(id) {
 }
 function startUpdates(id) {
   clearInterval(interval)
-  interval = setInterval(poll, 2500)
+  interval = setInterval(poll, pollingOnly ? 1050 : 2500)
   subscribe(id)
   poll()
 }

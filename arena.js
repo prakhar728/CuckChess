@@ -54,18 +54,21 @@ export function arena({
       delete u.queued
     }
   }
-  function snapshot() {
+  // Serverless workers also need the short-lived challenge and handoff state.
+  // The local runtime deliberately invalidates those on a process restart.
+  function snapshot({ transient = false } = {}) {
     const keys = new Map([...users].map(([id, u]) => [u, id]))
     return {
       players: [...players.rows],
       sessions: [...users]
-        .filter(([, u]) => u.player.address || u.g || u.code)
+        .filter(([, u]) => transient || u.player.address || u.g || u.code)
         .map(([id, u]) => {
           const { player, g, wallet, login, auth, x, posting, ticket, claim, ...rest } = u
           return [
             id,
             {
               ...rest,
+              ...(transient ? { login, ticket, claim } : {}),
               player: player.code,
               guest: player.address ? undefined : player,
               g: g?.id,
