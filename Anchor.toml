@@ -1,0 +1,12 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[programs.localnet]
+cuckchess = "HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3"
+
+[programs.devnet]
+cuckchess = "HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3"
+
+[provider]
+cluster = "Localnet"
+wallet = "target/deploy/test-payer.json"

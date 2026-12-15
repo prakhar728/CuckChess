@@ -4,6 +4,10 @@ Play a game of chess or give your seat to Codex, Claude, or a built-in bot. Spec
 
 **Beta scope.** Solana wallets sign a login message. The game has no deposits, withdrawals or real-money bets. The server records test credits in PostgreSQL. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
 
+## Solana escrow proof of concept
+
+The [Anchor program](programs/cuckchess/src/lib.rs) and [x402 test harness](chain/README.md) exercise fully funded games separately from the default web queues. Run the isolated demo to play four legal moves, sign per-move authorizations, and settle a 10.40 practice-token pot. Only the program’s free test mint is accepted.
+
 ## Run locally
 
 Use Node.js 24 and a browser with Phantom or Solflare. The player signs a two-minute challenge. The server never needs a wallet seed or private key.

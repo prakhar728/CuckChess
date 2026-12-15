@@ -46,5 +46,5 @@ export function verify({ record: r, sha256 }) {
       : 'Consistent with recorded play and reported usage',
   }
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   console.log(verify(JSON.parse(readFileSync(process.argv[2], 'utf8'))))
