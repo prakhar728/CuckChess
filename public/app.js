@@ -1,5 +1,6 @@
+import { nextCheck, retryDelay } from './sync.js'
 import { shareText, resultStats } from './social.js'
-import { createWallet, submit, cost, credits, validCap, b64 } from './wallet.js'
+import { validateLogin, createWallet, submit, cost, credits, validCap, b64 } from './wallet.js'
 import {
   agents,
   stable,
@@ -316,7 +317,7 @@ $('pause').onclick = () => {
   $('pause').title = paused ? 'Resume exhibition' : 'Pause exhibition'
   draw(demo)
 }
-function draw(g, n = g.history.length) {
+function draw(g, n = g.history.length, animate = true) {
   let p = g.p
   if (n !== g.history.length) {
     p = position()
@@ -353,6 +354,7 @@ function draw(g, n = g.history.length) {
   }
   $('board').innerHTML = board
   if (
+    animate &&
     selected === null &&
     last &&
     !interactive &&
@@ -438,10 +440,6 @@ function home() {
   flipped = false
   if (points > balance) points = 0
   if (!profile.passes && points === 0 && balance >= 100) points = 100
-  if (token)
-    api('profile')
-      .then(updateProfile)
-      .catch(() => {})
   exhibition()
   setup()
   interval = setInterval(() => {
@@ -697,63 +695,150 @@ function command() {
 function agentCommand() {
   return 'CC_ORIGIN=' + location.origin + ' node agent.js '
 }
-function request(action, body, headers = {}) {
+function request(action, body, headers = {}, signal) {
   return fetch('/api/' + action, {
     method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    signal: signal ?? AbortSignal.timeout(12000),
+    redirect: 'error',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    },
     body: JSON.stringify(body),
   })
 }
-let pollingOnly = false
-async function api(action, body = {}) {
-  const r = await request(action, body)
+let pollingOnly = location.hostname.endsWith('.vercel.app')
+async function api(action, body = {}, signal) {
+  const r = await request(action, body, {}, signal)
   if (r.headers.get('x-arena-updates') === 'poll') pollingOnly = true
   const data = await r.json()
-  if (!r.ok) throw Error(data.error)
+  if (!r.ok)
+    throw Object.assign(Error(data.error), { retryAfter: Number(r.headers.get('retry-after')) * 1000 })
   return data
 }
+let latest,
+  timer,
+  misses = 0,
+  failures = 0,
+  generation = 0,
+  reader,
+  refreshPending = false,
+  changing = false
+const hiddenTab = () => document.visibilityState === 'hidden'
+function schedule(ms) {
+  window.clearTimeout(timer)
+  if (!active || game?.result || changing || querying) return
+  if (hiddenTab() && watch) return
+  const wait = ms ?? nextCheck(latest, misses, { hidden: hiddenTab(), push: socket?.readyState === 1 })
+  if (wait !== null) timer = window.setTimeout(poll, wait)
+}
+async function applyState(s) {
+  if (s.unchanged) {
+    misses++
+    return
+  }
+  misses =
+    (s.queued && latest?.queued) || (latest?.cursor && latest.cursor === s.cursor) ? misses + 1 : 0
+  latest = s
+  const startGeneration = generation
+
+  if (s.profile) updateProfile(s.profile)
+  if (s.game) {
+    subscribe(s.game.id)
+    if (!wallet && s.game.points && s.game.manual[s.side] && !s.game.result && !s.viewer) {
+      const replacement = await createWallet()
+      const rekeyed = await api('rekey', { id: s.game.id, address: replacement.address })
+      if (!active || generation !== startGeneration) return
+      s = latest = rekeyed
+      wallet = replacement
+    }
+    if (
+      !game ||
+      s.game.history.length !== game.history.length ||
+      !!s.game.result !== !!game.result ||
+      String(s.game.used) !== String(game.used) ||
+      String(s.game.manual) !== String(game.manual)
+    ) {
+      if (!game && s.side === 1) flipped = true
+      if (s.game.result || !s.game.manual[s.side]) selected = null
+      localDeadline = s.deadline || 0
+      game = s.game
+      side = s.side ?? null
+      balance = s.balance ?? balance
+      receipt = s.receipt
+      match()
+    }
+  } else if (!s.queued) home()
+}
 async function poll() {
-  if (querying) return
+  if (!active || changing || game?.result || (watch && hiddenTab())) return
+  if (querying) {
+    refreshPending = true
+    return
+  }
+  window.clearTimeout(timer)
   querying = true
+  const epoch = generation
+  const ctrl = (reader = new AbortController())
+  const timeout = window.setTimeout(() => ctrl.abort(), 8000)
+  let retryIn
   try {
-    const s = await api(watch ? 'watch' : 'state', { id: watch })
-    if (!active) return
-    if (s.profile) updateProfile(s.profile)
-    if (s.game) {
-      subscribe(s.game.id)
-      if (!wallet && s.game.points && s.game.manual[s.side] && !s.game.result && !s.viewer) {
-        const replacement = await createWallet()
-        await api('rekey', { id: s.game.id, address: replacement.address })
-        wallet = replacement
-      }
-      if (
-        !game ||
-        s.game.history.length !== game.history.length ||
-        !!s.game.result !== !!game.result ||
-        String(s.game.used) !== String(game.used) ||
-        String(s.game.manual) !== String(game.manual)
-      ) {
-        if (!game && s.side === 1) flipped = true
-        if (s.game.result || !s.game.manual[s.side]) selected = null
-        localDeadline = s.deadline || 0
-        game = s.game
-        side = s.side ?? null
-        balance = s.balance ?? balance
-        receipt = s.receipt
-        match()
-      }
-    } else if (!s.queued) home()
+    const s = await api(watch ? 'watch' : 'state', { id: watch, cursor: latest?.cursor }, ctrl.signal)
+    if (!active || epoch !== generation) return
+    failures = 0
+    await applyState(s)
   } catch (e) {
+    if (!active || epoch !== generation) return
+    latest = null
+    retryIn = Math.max(e.retryAfter || 0, retryDelay(++failures))
+
     if (/expired|unavailable or expired/i.test(e.message)) {
+      active = false
       clearInterval(interval)
       stopUpdates()
       $('panel').innerHTML =
         title('Match unavailable.', 'Reload to reconnect or return to the lobby.') +
         button('returnHome', 'Back to lobby')
       $('returnHome').onclick = () => location.assign('/')
-    } else toast('Connection interrupted. Retrying…')
+    } else if (failures === 1) toast('Connection interrupted. Retrying…')
   } finally {
-    querying = false
+    window.clearTimeout(timeout)
+    if (reader === ctrl) {
+      reader = null
+      querying = false
+      const fast = refreshPending
+      refreshPending = false
+      schedule(retryIn ?? (fast ? 0 : undefined))
+    }
+  }
+}
+// Mutations already return the committed position. An older read must never
+// overwrite it, even when a WebSocket notification races the response.
+function invalidateRead() {
+  generation++
+  window.clearTimeout(timer)
+  reader?.abort()
+  reader = null
+  querying = false
+  refreshPending = false
+}
+async function change(send) {
+  if (changing) throw Error('Please wait for the current action.')
+  changing = true
+  invalidateRead()
+  const epoch = generation
+  let ok = false
+  try {
+    const s = await send()
+    if (epoch === generation && active) {
+      misses = failures = 0
+      await applyState(s)
+      ok = true
+    }
+  } finally {
+    changing = false
+    if (epoch === generation) schedule(ok ? undefined : 0)
   }
 }
 async function join() {
@@ -807,7 +892,7 @@ async function join() {
           home()
         }
       }
-      startUpdates('lobby')
+      startUpdates('lobby', data)
     } catch (e) {
       toast(e.message)
       home()
@@ -831,7 +916,7 @@ function match() {
   const winner = win === -1 ? 'Draw' : names2[win] + ' wins'
   if (r) clearInterval(interval)
   $('balance').textContent = credits(balance)
-  draw(g)
+  draw(g, n, !waiting)
   if (n) beep()
   const d = material(g.p),
     external = g.teams.some((x) => x.bot === 3)
@@ -1005,8 +1090,7 @@ function match() {
     $('fold').onclick = async () => {
       if (waiting || !confirm('Fold now? You lose ' + credits(g.paid[side]) + ' test credits.')) return
       try {
-        await api('resign', { id: g.id })
-        await poll()
+        await change(() => api('resign', { id: g.id }))
       } catch (e) {
         toast(e.message)
       }
@@ -1028,10 +1112,9 @@ function match() {
       $('pairing').showModal()
       $('attach').onclick = async () => {
         try {
-          await api('attach', { id: g.id, code: $('code').value.trim() })
+          await change(() => api('attach', { id: g.id, code: $('code').value.trim() }))
           $('pairing').close()
           selected = null
-          await poll()
         } catch (e) {
           $('problem').textContent = e.message
         }
@@ -1054,8 +1137,7 @@ function match() {
       if (waiting) return
       selected = null
       try {
-        await api('delegate', { id: g.id })
-        await poll()
+        await change(() => api('delegate', { id: g.id }))
       } catch (e) {
         toast(e.message)
       }
@@ -1064,8 +1146,7 @@ function match() {
     $('nudge').disabled = g.used[side]
     $('nudge').onclick = async () => {
       try {
-        await api('nudge', { id: g.id })
-        await poll()
+        await change(() => api('nudge', { id: g.id }))
       } catch (e) {
         toast(e.message)
       }
@@ -1103,7 +1184,7 @@ function match() {
 $('board').onclick = async (e) => {
   const cell = e.target.closest('[data-at]'),
     g = game
-  if (!cell || !g || g.result || waiting || !g.manual[side] || side !== g.p.t) return
+  if (!cell || !g || g.result || waiting || changing || !g.manual[side] || side !== g.p.t) return
   const at = Number(cell.dataset.at),
     ms = legal(g.p)
   let options = ms.filter((m) => m.a === selected && m.z === at)
@@ -1121,14 +1202,14 @@ $('board').onclick = async (e) => {
   selected = null
   waiting = true
   try {
-    await submit(
-      request,
-      { id: g.id, ply: g.history.length, move: uci(m), tokens: 0 },
-      wallet,
-      g.points,
+    // Visual preview only. Keep the ledger, clock and game object authoritative.
+    draw({ ...g, p: play(g.p, m), history: [...g.history, { move: uci(m) }] })
+    $('tag').textContent = 'Confirming move…'
+    await change(() =>
+      submit(request, { id: g.id, ply: g.history.length, move: uci(m), tokens: 0 }, wallet, g.points),
     )
-    await poll()
   } catch (err) {
+    if (game === g) draw(g, g.history.length, false)
     toast(err.message)
   } finally {
     waiting = false
@@ -1141,10 +1222,14 @@ function updateTimer() {
 }
 setInterval(updateTimer, 500)
 $('unpair').onclick = () => $('pairing').close()
+let lastProfileCheck = 0
 window.addEventListener('focus', async () => {
-  if (token && !watch && !game && !active)
+  if (token && !watch && !game && !active && Date.now() - lastProfileCheck >= 10000)
     try {
+      lastProfileCheck = Date.now()
+      const current = token
       const next = await api('profile')
+      if (current !== token || active || game) return
       if (next.passes !== profile.passes || next.balance !== balance) {
         balance = next.balance
         updateProfile(next)
@@ -1268,12 +1353,12 @@ async function init() {
         title,
         toast,
         copy,
-        drawBoard: (position, player, focus, reversed, enabled) => {
+        drawBoard: (position, player, focus, reversed, enabled, animate = true) => {
           game = position
           side = enabled ? player : null
           flipped = reversed
           selected = focus
-          draw(game)
+          draw(game, game.history.length, animate)
         },
       })
     } catch {
@@ -1298,7 +1383,6 @@ async function init() {
       document.querySelector('.wallet').style.display = 'none'
       active = true
       startUpdates(watch)
-      await poll()
       return
     }
     const claim = location.hash.match(/^#owner\/([a-f0-9]{40})$/)?.[1]
@@ -1328,12 +1412,8 @@ async function init() {
       } catch {
         token = null
       }
-    if (!token) {
-      const created = await api('session')
-      token = created.token
-      updateProfile(created.profile)
-      sessionStorage.setItem('ccSession', token)
-    }
+    // Anonymous visits, exhibition boards and shared links need no database session.
+    if (!token) updateProfile()
     viewer = !!state?.viewer
     if (viewer) document.querySelector('.wallet').style.display = 'none'
     if (state?.profile) updateProfile(state.profile)
@@ -1367,7 +1447,7 @@ async function init() {
       active = true
       exhibition()
       $('panel').innerHTML = title('Reconnecting…', 'Restoring your match.')
-      startUpdates('lobby')
+      startUpdates(state.game.id, state)
       return
     }
     home()
@@ -1402,7 +1482,13 @@ async function init() {
 }
 let socket, retry, subscription
 function stopUpdates() {
-  clearTimeout(retry)
+  invalidateRead()
+  latest = null
+  misses = failures = 0
+  closeSocket()
+}
+function closeSocket() {
+  window.clearTimeout(retry)
   subscription = null
   const old = socket
   socket = null
@@ -1410,27 +1496,53 @@ function stopUpdates() {
 }
 function subscribe(id) {
   if (pollingOnly || !window.WebSocket || subscription === id || !active) return
-  stopUpdates()
+  closeSocket()
   subscription = id
   const ws = new WebSocket(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/updates/' + id,
   )
   socket = ws
+
   ws.onmessage = () => {
-    if (ws === socket) poll()
+    if (ws === socket && !(hiddenTab() && watch)) poll()
   }
   ws.onclose = () => {
     if (socket !== ws) return
     subscription = null
-    retry = setTimeout(() => subscribe(id), 1500)
+    if (!game?.result && active) {
+      schedule(900)
+      retry = window.setTimeout(() => subscribe(id), 2500)
+    }
   }
 }
-function startUpdates(id) {
+function startUpdates(id, initial) {
   clearInterval(interval)
-  interval = setInterval(poll, pollingOnly ? 1050 : 2500)
-  subscribe(id)
-  poll()
+  stopUpdates()
+  if (initial?.queued) latest = initial
+  if (initial?.queued || !initial) {
+    if (!watch) subscribe(id)
+    poll()
+  } else {
+    applyState(initial).then(
+      () => schedule(),
+      () => {
+        latest = null
+        schedule(0)
+      },
+    )
+  }
 }
+function resume() {
+  if (!active || changing || game?.result) return
+  if (hiddenTab()) schedule()
+  else if (!querying) poll()
+}
+document.addEventListener('visibilitychange', resume)
+window.addEventListener('online', resume)
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) resume()
+})
+
 async function connectWallet() {
   const provider = window.phantom?.solana || window.solflare || window.solana
   if (!provider?.signMessage) {
@@ -1444,7 +1556,12 @@ async function connectWallet() {
   try {
     const result = await provider.connect()
     const address = (result?.publicKey || provider.publicKey).toString()
+    if (!token) {
+      token = (await api('session')).token
+      sessionStorage.setItem('ccSession', token)
+    }
     const { message } = await api('wallet-challenge', { address })
+    validateLogin(message, location.origin, address)
     const signed = await provider.signMessage(new TextEncoder().encode(message), 'utf8')
     const session = await api('wallet-login', {
       signature: b64(signed.signature || signed),
@@ -1458,7 +1575,7 @@ async function connectWallet() {
     const state = await api('state')
     if (state.game && !state.game.result) {
       active = true
-      startUpdates(state.game.id)
+      startUpdates(state.game.id, state)
     } else home()
     toast('Wallet verified')
   } catch (e) {

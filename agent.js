@@ -1,3 +1,4 @@
+import { nextCheck, retryDelay } from './public/sync.js'
 import { createWallet, submit } from './public/wallet.js'
 import { decide, config } from './cli.js'
 const target = new URL(process.env.CC_ORIGIN || 'http://127.0.0.1:' + (process.env.PORT || 4173))
@@ -24,7 +25,11 @@ function request(action, body, headers = {}) {
 async function api(action, body = {}) {
   const response = await request(action, body)
   const data = await response.json()
-  if (!response.ok) throw Error(data.error)
+  if (!response.ok)
+    throw Object.assign(Error(data.error), {
+      status: response.status,
+      retryAfter: Number(response.headers.get('retry-after')) * 1000,
+    })
   return data
 }
 if (mode !== 'handoff' && !process.env.CC_JOIN)
@@ -35,13 +40,33 @@ token = session.token
 if (mode !== 'handoff') console.log('Free matches remaining:', session.profile.passes)
 let state,
   linked = false
+let misses = 0
+async function waitForState() {
+  let pause = nextCheck(state, misses)
+  for (let failures = 0; ;) {
+    await new Promise((r) => setTimeout(r, pause))
+    try {
+      const next = await api('state', { cursor: state?.cursor })
+      const same =
+        next.unchanged ||
+        (state &&
+          next.game?.id === state.game?.id &&
+          next.game?.history.length === state.game?.history.length)
+      misses = same ? misses + 1 : 0
+      if (!next.unchanged) state = next
+      return
+    } catch (e) {
+      if ((e.status && e.status < 500 && e.status !== 429) || ++failures > 5) throw e
+      pause = Math.max(e.retryAfter || 0, retryDelay(failures))
+    }
+  }
+}
 if (mode === 'handoff') {
   const { code } = await api('standby', { ...team, address: wallet?.address, points: Number(points) })
   console.log('Enter this code in your local human game within two minutes:', code)
   const until = Date.now() + 120000
   do {
-    await new Promise((r) => setTimeout(r, 350))
-    state = await api('state')
+    await waitForState()
   } while (!state.game && Date.now() < until)
   if (!state.game) throw Error('Pairing expired')
 } else {
@@ -83,6 +108,7 @@ while (!state.game?.result) {
     try {
       const reply = await decide(provider, state.turn)
       state = await submit(request, { id, ply, ...reply }, wallet, Number(points))
+      misses = 0
       console.log(ply + 1, reply)
     } catch (e) {
       console.error(e.message)
@@ -90,8 +116,7 @@ while (!state.game?.result) {
       break
     }
   }
-  await new Promise((r) => setTimeout(r, 350))
-  state = await api('state')
+  if (!state.game?.result) await waitForState()
 }
 if (!linked && mode !== 'handoff')
   console.log(

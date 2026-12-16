@@ -52,8 +52,19 @@ const check = (key, data, signature) => {
 }
 export async function identify(store, key) {
   must(key, 'Sign in with your wallet')
+  const hash = digest(key)
+  const row = await store.state.findOne(
+    { _id: 'beta-v1' },
+    { projection: { version: 1, indexVersion: 1, ['wallets.' + hash]: 1 } },
+  )
+  if (Number.isSafeInteger(row?.version) && row.indexVersion === row.version) {
+    const wallet = row.wallets?.[hash]
+    must(wallet?.address && Date.now() - wallet.last < 7200000, 'Sign in again with your wallet')
+    return wallet.address
+  }
+  // During deployment a worker from the previous build may still commit a snapshot.
   const { sessions, players } = JSON.parse((await store.state.findOne({ _id: 'beta-v1' })).body)
-  const session = sessions?.find(([id]) => id === digest(key))?.[1]
+  const session = sessions?.find(([id]) => id === hash)?.[1]
   const owner = players?.find(([, p]) => p.code === session?.player)?.[1]?.address
   must(
     owner && !session.viewer && !session.limited && Date.now() - session.last < 7200000,
@@ -109,7 +120,7 @@ export async function act(rooms, owner, data, headers, conn, seed) {
       created: now(),
       version: 0,
       vouchers: [null, null],
-      events: [],
+      inviteExpiry: new Date(Date.now() + 1800000),
       board: start(
         [0, 1].map(() => ({ manual: true, bot: 0, order: 0, source: 'player' })),
         100,
@@ -120,6 +131,14 @@ export async function act(rooms, owner, data, headers, conn, seed) {
     return snapshot(state)
   }
   must(typeof room === 'string' && /^[0-9a-f]{32}$/.test(room), 'Invalid invite')
+  // The owner constraint is part of the query. A version is never a credential.
+  if (action === 'read' && Number.isSafeInteger(data.version) && data.version >= 0) {
+    const same = await rooms.findOne(
+      { _id: room, players: owner, version: data.version },
+      { projection: { _id: 1 } },
+    )
+    if (same) return { unchanged: true }
+  }
   const d = await rooms.findOne({ _id: room })
   must(d, 'Invite unavailable')
   const side = d.players.indexOf(owner)
@@ -132,6 +151,7 @@ export async function act(rooms, owner, data, headers, conn, seed) {
         !d.sessions.includes(owner),
       'Seat no longer available',
     )
+    delete d.inviteExpiry
     d.players.push(owner)
     d.sessions.push(session)
     d.state = -1
@@ -151,6 +171,7 @@ export async function act(rooms, owner, data, headers, conn, seed) {
       (action !== 'read' ||
         ((d.state < 2 || g.result || d.deadline <= now()) && now() - (d.checked || 0) >= 4))
     ) {
+      const previous = d.state
       const acc = await conn.getAccountInfo(m.game)
       d.checked = now()
       if (acc) {
@@ -176,7 +197,10 @@ export async function act(rooms, owner, data, headers, conn, seed) {
           d.tx = entries.find((t) => !t.err)?.signature
         }
       }
-      await save(rooms, d)
+      // A check with no change must not compete with a signed move or increment the version.
+      if (d.state !== previous) await save(rooms, d)
+      else if (rooms.updateOne && action === 'read')
+        await rooms.updateOne({ _id: room, version: d.version }, { $max: { checked: d.checked } })
     }
     if (action !== 'prepare') return snapshot(d)
     const allowed =
@@ -238,9 +262,24 @@ export async function act(rooms, owner, data, headers, conn, seed) {
   return { ...out, payment }
 }
 function snapshot(d) {
-  const { _id, id, players, sessions, state, referee, deadline, slot, tx, vouchers, board, version } = d
+  const {
+    _id,
+    id,
+    players,
+    sessions,
+    state,
+    referee,
+    deadline,
+    slot,
+    tx,
+    vouchers,
+    board,
+    version,
+    created,
+  } = d
   return {
     room: _id,
+    created,
     id,
     players,
     sessions,

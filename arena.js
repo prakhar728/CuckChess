@@ -194,7 +194,7 @@ export function arena({
       }
     return out
   }
-  function handle(path, key, data = {}, proof) {
+  function handle(path, key, data = {}, proof, loginOrigin = origin) {
     tick()
     if (path === 'lobby') {
       return {
@@ -254,13 +254,25 @@ export function arena({
       return { token: id }
     }
     if (path === 'watch') {
+      ensure(
+        typeof data.id === 'string' && /^[a-f0-9]{16}$/.test(data.id),
+        'Match unavailable or expired',
+      )
       const g = games.get(data.id)
       ensure(g, 'Match unavailable or expired')
       return state(null, g)
     }
     const u = key && users.get(digest(key))
     ensure(u, 'Session expired')
-    u.last = Date.now()
+    // Reads only need to renew a session occasionally. The queue and agent
+    // handoff have a much shorter presence lease and must always heartbeat.
+    if (
+      queue.has(u) ||
+      u.code ||
+      Date.now() - u.last >= 60000 ||
+      !['state', 'profile', 'move'].includes(path)
+    )
+      u.last = Date.now()
     if (path === 'logout') {
       ensure(!queue.has(u) && (!u.g || u.g.result), 'Finish the match before signing out')
       users.delete(digest(key))
@@ -272,7 +284,8 @@ export function arena({
         !u.viewer && !u.limited && !u.code && !queue.has(u) && (!u.g || u.g.result),
         'Finish your match first',
       )
-      if (path === 'wallet-challenge') return challenge(u, data.address, origin)
+      if (path === 'wallet-challenge')
+        return challenge(u, data.address, typeof loginOrigin === 'string' ? loginOrigin : origin)
       const player = players.account(authenticate(u, data.signature), data.ref)
       const id = token()
       const previous = [...users].find(
@@ -572,6 +585,8 @@ export function handler(handle, port, origin = '') {
       if (path === 'healthz') return send(200, { ok: true })
       const type = {
         'devnet.json': 'application/json',
+        'usdc-proof.json': 'application/json',
+        'sync.js': 'text/javascript',
         'skill.md': 'text/markdown; charset=utf-8',
         'index.html': 'text/html',
         'app.js': 'text/javascript',

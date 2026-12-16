@@ -6,35 +6,7 @@ import { connect, endpoint } from './vercel-arena.js'
 import { createWallet, submit } from './public/wallet.js'
 import { verify } from './verify.js'
 
-// Each call starts a new worker. Reads return copies, as they do over the network.
-function memory() {
-  const row = { version: 0, body: '{}' }
-  const store = {
-    state: {
-      async findOne() {
-        return { ...row }
-      },
-      async updateOne(filter, update) {
-        if (filter.version !== row.version) return { matchedCount: 0 }
-        row.body = update.$set.body
-        row.version++
-        return { matchedCount: 1 }
-      },
-    },
-    limits: {
-      async findOneAndUpdate() {
-        return { requests: 1, sessions: 1 }
-      },
-    },
-    history: {
-      async findOne() {
-        return null
-      },
-    },
-  }
-  return async () => store
-}
-
+import { memory } from './test-store.js'
 const origin = process.env.CC_TEST_ORIGIN ?? 'https://cuckchess.example'
 const storage = process.env.CC_TEST_LOCAL_MONGO === '1' ? connect : memory()
 if (storage === connect) {
@@ -88,6 +60,16 @@ test('serverless referee persists signed play and commits only one copy of a rac
   const first = await api(players[0].token, 'state')
   if (first.side === 1) players.reverse()
   const id = first.game.id
+  assert.match(first.cursor, /^[a-f0-9]{64}$/)
+  const cursor = first.cursor
+  const { state } = process.env.CC_TEST_ORIGIN ? {} : await storage()
+  const version = async () => (await state?.findOne({ _id: 'beta-v1' }))?.version
+  const before = await version()
+  assert.deepEqual(await api(players[0].token, 'state', { cursor }), { unchanged: true })
+  assert.deepEqual(await api('', 'watch', { id, cursor }), { unchanged: true })
+  assert.equal(await version(), before)
+  assert.equal((await call('')('state', { cursor })).status, 400)
+  assert.equal((await call('')('watch', { id: [id], cursor })).status, 400)
   const play = (ply, move) => {
     const player = players[ply % 2]
     return submit(call(player.token), { id, ply, move, tokens: 0 }, player.wallet, 100)
@@ -98,6 +80,9 @@ test('serverless referee persists signed play and commits only one copy of a rac
     1,
     attempts.map((r) => r.reason?.message).join(','),
   )
+  const fresh = await api(players[1].token, 'state', { cursor })
+  assert.notEqual(fresh.cursor, cursor)
+  assert.equal(fresh.turn.ply, 1)
   await play(1, 'e7e5')
   await play(2, 'g2g4')
   const final = await play(3, 'd8h4')
@@ -109,6 +94,7 @@ test('serverless referee persists signed play and commits only one copy of a rac
     const account = await api(p.token, 'profile')
     assert.equal(account.balance, side === 0 ? 448 : 552)
     await api(p.token, 'logout')
+    assert.equal((await call(p.token)('state', { cursor })).status, 400)
   }
 })
 test('wallet gate, origin and one-time agent permissions survive worker changes', async () => {

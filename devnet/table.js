@@ -1,8 +1,10 @@
+import { validateLogin } from '../public/wallet.js'
+import { retryDelay, waitDelay } from '../public/sync.js'
 import { Connection } from '@solana/web3.js'
 import { Buffer } from 'buffer'
 import { PROGRAM, RPC, GENESIS, publicTerms, receiptFor } from './wire.js'
 import { newSession, replay, transaction, broadcast, playMove } from './client.js'
-import { start, auto, uci } from '../public/game.js'
+import { start, auto, uci, play } from '../public/game.js'
 const $ = (id) => document.getElementById(id)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const short = (s) => s.slice(0, 4) + '…' + s.slice(-4)
@@ -76,11 +78,16 @@ export function mount({ button, toast, copy, drawBoard }) {
       },
       body: JSON.stringify(data),
       redirect: 'error',
+      signal: AbortSignal.timeout(12000),
     })
   const send = (data, headers) => raw('usdc', data, headers)
   const json = async (response) => {
     const obj = await response.json()
-    if (!response.ok) throw Error(obj.error || 'Request failed')
+    if (!response.ok)
+      throw Object.assign(Error(obj.error || 'Request failed'), {
+        status: response.status,
+        retryAfter: Number(response.headers.get('retry-after')) * 1000,
+      })
     return obj
   }
   const request = async (action, extra = {}) => json(await send({ room, action, ...extra }))
@@ -96,15 +103,7 @@ export function mount({ button, toast, copy, drawBoard }) {
     owner = (connected?.publicKey || wallet.publicKey).toString()
     token = (await json(await raw('session'))).token
     const { message } = await json(await raw('wallet-challenge', { address: owner }))
-    if (
-      !message.startsWith(
-        location.origin +
-          ' wants you to sign in to CuckChess.\n' +
-          owner +
-          '\nAuthentication only. No spending permission.\nNonce: ',
-      )
-    )
-      throw Error('Unexpected sign-in message')
+    validateLogin(message, location.origin, owner)
     const signed = await wallet.signMessage(new TextEncoder().encode(message), 'utf8')
     token = (
       await json(
@@ -161,9 +160,48 @@ export function mount({ button, toast, copy, drawBoard }) {
     table.moves.length % 2 === side &&
     session?.address === table.sessions[side] &&
     table.deadline > Date.now() / 1000
-  const run = async (fn) => {
+  let wake,
+    errors = 0,
+    empty = 0,
+    lastSync = 0,
+    readEpoch = 0,
+    blocked = false
+  const inviteExpired = () => table?.state === -2 && Date.now() / 1000 >= table.created + 1800
+  const hidden = () => document.visibilityState === 'hidden'
+  function schedule(ms) {
+    window.clearTimeout(wake)
+    if (!table || side < 0 || busy || polling || blocked || table.state >= 3 || (hidden() && !bot))
+      return
+    if (inviteExpired() && ms === undefined) {
+      render()
+      return
+    }
+    const mine = canMove()
+    const pending = table.state < 2 || table.result || lastExpired
+    const delay =
+      ms ??
+      (errors
+        ? retryDelay(errors)
+        : mine
+          ? bot
+            ? 650
+            : 12000
+          : pending
+            ? Math.min(6000, 1300 + empty * 600)
+            : waitDelay(empty))
+    const deadline = table.state === -2 ? table.created + 1800 : table.deadline
+    const due = deadline * 1000 - Date.now()
+    wake = window.setTimeout(refresh, due > 0 && !errors ? Math.min(delay, due + 80) : delay)
+  }
+  let preview = null,
+    justConfirmed = false
+  const run = async (fn, optimistic = null) => {
     if (busy) return
     busy = true
+    preview = optimistic
+    readEpoch++
+    window.clearTimeout(wake)
+    empty = errors = 0
     notice = ''
     focus = null
     render()
@@ -178,7 +216,11 @@ export function mount({ button, toast, copy, drawBoard }) {
       }
     } finally {
       busy = false
+      justConfirmed = Boolean(preview)
+      preview = null
       render()
+      justConfirmed = false
+      schedule()
     }
   }
   async function move(code) {
@@ -188,7 +230,7 @@ export function mount({ button, toast, copy, drawBoard }) {
   }
   function board() {
     const g = table ? replay(table) : blank()
-    drawBoard(g, side, focus, flipped, canMove() && !busy && !bot)
+    drawBoard(preview ?? g, side, focus, flipped, canMove() && !busy && !bot, !justConfirmed)
     $('tag').textContent =
       'Solana Devnet · ' +
       (table?.result ? 'Final position' : table?.state === 2 ? 'Move ' + g.p.n : 'Private match')
@@ -220,7 +262,8 @@ export function mount({ button, toast, copy, drawBoard }) {
         const piece = window.prompt('Promote to Q, R, B or N', 'Q')?.toLowerCase()
         m = legal.find((x) => x.up === piece)
       }
-      if (m) run(() => move(uci(m)))
+      if (m)
+        run(() => move(uci(m)), { ...g, p: play(g.p, m), history: [...g.history, { move: uci(m) }] })
     } else {
       focus = focus !== sq && g.ms.some((m) => m.a === sq) ? sq : null
       board()
@@ -308,7 +351,12 @@ export function mount({ button, toast, copy, drawBoard }) {
           expired = table.deadline && table.deadline <= Date.now() / 1000
         if (table.players.length === 2)
           footer.unshift(link(explorer(publicTerms(table).game.toBase58()), 'Match'))
-        if (state === -2) {
+        if (inviteExpired()) {
+          out +=
+            heading('Invite expired.') +
+            text('No deposits were made.') +
+            add('Create a new table', () => location.assign('/?usdc=1'))
+        } else if (state === -2) {
           out +=
             heading('Waiting for Black.') +
             text(
@@ -392,7 +440,7 @@ export function mount({ button, toast, copy, drawBoard }) {
           }
         }
         if (state >= 3) out += add('Start another game', () => location.assign('/?usdc=1'))
-        else
+        else if (state !== -2)
           out +=
             '<div class="buttons">' +
             add(
@@ -405,7 +453,7 @@ export function mount({ button, toast, copy, drawBoard }) {
             '</div>'
       }
     }
-    if (busy) out += text('Working… Check your wallet for approval.')
+    if (busy) out += text(preview ? 'Confirming move…' : 'Working… Check your wallet for approval.')
     out += '<p id="usdcNotice" role="status"></p><div class="usdcFoot">' + footer.join('') + '</div>'
     $('panel').innerHTML = out
     $('usdcNotice').textContent = notice
@@ -415,25 +463,37 @@ export function mount({ button, toast, copy, drawBoard }) {
     }
   }
   render()
-  setInterval(async () => {
-    if (!table || side < 0 || busy || polling || table.state >= 3) return
+  async function refresh() {
+    if (!table || side < 0 || busy || polling || table.state >= 3 || blocked) return
+    const epoch = readEpoch
+    const current = table
     polling = true
+    let retry
     try {
-      const next = await request('read')
-      if (busy || next.version < table.version) return
-      if (table.version !== next.version || (!lastExpired && next.deadline <= Date.now() / 1000)) {
-        const changed =
-          table.state !== next.state ||
-          table.moves.length !== next.moves.length ||
-          Boolean(next.result) !== Boolean(table.result) ||
-          (!lastExpired && next.deadline <= Date.now() / 1000)
+      // The signing client syncs immediately. Periodically reconcile if that client disconnected.
+      const needsChain =
+        current.state !== -2 &&
+        (current.state < 2 || current.result || current.deadline <= Date.now() / 1000)
+      const sync = needsChain && Date.now() - lastSync >= 20000
+      const next = await request(sync ? 'sync' : 'read', sync ? {} : { version: current.version })
+      if (epoch !== readEpoch || busy || table !== current) return
+      if (sync) lastSync = Date.now()
+      if (errors) $('usdcNotice').textContent = notice
+      errors = 0
+      const changed = !next.unchanged && next.version > current.version
+      if (changed) {
         table = next
-        if (changed) {
-          focus = null
-          notice = ''
-          if (next.state >= 3) balance = await request('balance')
+        focus = null
+        notice = ''
+        empty = 0
+        render()
+        if (next.state >= 3) {
+          balance = await request('balance')
           render()
         }
+      } else {
+        empty++
+        if (!lastExpired && current.deadline <= Date.now() / 1000) render()
       }
       if (bot && canMove() && !busy) {
         const g = replay(table)
@@ -441,9 +501,18 @@ export function mount({ button, toast, copy, drawBoard }) {
         await run(() => move(g.history.at(-1).move))
       }
     } catch (e) {
+      if (epoch !== readEpoch) return
+      if (/Sign in again|Invite unavailable|table is full/i.test(e.message)) blocked = true
+      retry = Math.max(e.retryAfter || 0, retryDelay(++errors))
       $('usdcNotice').textContent = e.message
     } finally {
       polling = false
+      schedule(epoch === readEpoch ? retry : undefined)
     }
-  }, 2200)
+  }
+  document.addEventListener('visibilitychange', () => schedule(0))
+  window.addEventListener('online', () => schedule(0))
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) schedule(0)
+  })
 }

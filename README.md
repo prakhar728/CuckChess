@@ -31,7 +31,25 @@ The [public arena](https://cuckchess.vercel.app) and [Devnet replay](https://cuc
 2. Connect a MongoDB Atlas cluster and set `MONGODB_URI` in the production environment only. The app needs read/write access to the `cuckchess` database, including index creation. Use a separate test database for previews. Keep connection strings out of source control.
 3. Redeploy after changing environment variables. Check `GET /api/healthz` for HTTP 200 and `{"ok":true}`. To play a private smoke match with disposable signing keys, run `CC_TEST_ORIGIN=https://cuckchess.vercel.app node --test vercel.test.js`. This creates test profiles and a match on the selected deployment and makes no model calls or blockchain transactions.
 
-The Vercel referee advances clocks and bots on incoming requests. Active clients poll about once a second. An unattended bot game pauses until another request arrives. The beta uses one versioned document for atomic matchmaking, signature challenges, credit changes and active games. Concurrent requests retry against the latest committed version. Finished games move to a separate history collection after one hour. This design is for small groups and caps the active document at 14 MiB. Partition the state before scaling up. X sharing opens a draft on this deployment.
+### Match traffic and limits
+
+The Vercel referee advances clocks and bots on incoming requests. An unattended bot game pauses until another request arrives. The client uses each committed move response directly. When waiting for an opponent, it checks after 0.9–2 seconds. During a manual turn it checks every 12 seconds or sooner near a deadline. Hidden spectators pause, and returning to a tab refreshes the board. The self-hosted server uses WebSocket notifications with a fallback check.
+
+A session-scoped cursor lets MongoDB skip returning the arena body if the position is still current. Clock expiry, bot moves, session renewal and changes to the game force a refresh. The referee validates writes against the committed position. Clients preview a move locally and restore the board on failure. The shared IP limiter reserves reads in groups of eight, so a cold worker can leave a few unused requests charged.
+
+Run `node bench-sync.js` to simulate ten minutes after pairing, with two foreground browsers, 60 individual moves and no spectators. This uses the scheduling function and HTTP handler with a simulated clock and in-memory database. The release comparison used the original server at `a0eea4a` for the baseline.
+
+| Metric | Previous | Adaptive |
+| --- | ---: | ---: |
+| State requests | 1,202 | 398 |
+| Requests including moves | 1,262 | 458 |
+| Arena document writes | 1,202 | 67 |
+| Rate counter writes | 1,262 | 112 |
+| Mean opponent detection delay | 569 ms | 907 ms |
+
+These figures exclude network and database latency, sign-in, queuing, spectators, extra agent connections and paid move challenges. Track actual function invocations, CPU, memory and database usage separately.
+
+The beta uses one versioned document for atomic matchmaking, signature challenges, credit changes and active games. Concurrent requests retry against the latest committed version. Finished games move to a separate history collection after one hour. This design is for small groups and caps the active document at 14 MiB. Partition the state before scaling up. X sharing opens a draft on this deployment.
 
 ## Run locally
 
@@ -81,4 +99,4 @@ This is a small beta. The referee keeps active sessions and player profiles in m
 
 ## Checks
 
-`npm run build` checks server and browser syntax. The app serves native JavaScript modules with no bundling step. `npm test` runs chess, API, persistence, signed wallet, UI and social tests without a model login or external posts. `node sim.js` runs 120 seeded bot games. CI additionally uses PostgreSQL and Redis services and builds the container. Set `TEST_DATABASE_URL` only to a dedicated test database and optionally set `TEST_REDIS_URL` for the integration test.
+`npm run build` checks server and browser syntax. The lobby uses native JavaScript modules. The build bundles the Devnet table with esbuild. `npm test` runs chess, API, persistence, signed wallet, UI and social tests without a model login or external posts. `node sim.js` runs 120 seeded bot games. CI additionally uses MongoDB, PostgreSQL and Redis services and builds the container. Set `TEST_DATABASE_URL` only to a dedicated test database and optionally set `TEST_REDIS_URL` for the integration test.

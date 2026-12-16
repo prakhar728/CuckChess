@@ -42,3 +42,20 @@ export async function submit(request, body, wallet, cap) {
   if (!res.ok) throw Error(payload.error)
   return payload
 }
+
+// Compare the whole login statement before passing any bytes to the provider.
+export function validateLogin(message, origin, address) {
+  const head =
+    origin +
+    ' wants you to sign in to CuckChess.\n' +
+    address +
+    '\nAuthentication only. No spending permission.\nNonce: '
+  if (
+    typeof message !== 'string' ||
+    !message.startsWith(head) ||
+    !/^[a-f0-9]{48}\nExpires: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(
+      message.slice(head.length),
+    )
+  )
+    throw Error('Unexpected sign-in message')
+}

@@ -116,11 +116,18 @@ export async function startServer({
     if (action === 'session') await limit('create:' + ip(req), 30)
     if (key) await limit('session:' + key, 400)
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Expected a JSON object')
-    if (action === 'watch' && !service.hasGame(data.id) && /^[a-f0-9]{16}$/.test(data.id)) {
+    if (
+      action === 'watch' &&
+      typeof data.id === 'string' &&
+      !service.hasGame(data.id) &&
+      /^[a-f0-9]{16}$/.test(data.id)
+    ) {
       const g = await store.archive(data.id)
       if (g) return { game: view(g), receipt: g.receipt }
     }
-    return serial(() => service.handle(action, key, data, proof))
+    return serial(() =>
+      service.handle(action, key, data, proof, origin || 'http://' + req.headers.host),
+    )
   }
   const route = handler(api, () => server.address()?.port, origin)
   const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {

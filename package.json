@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test.js integration.test.js ui.test.js vercel.test.js",
+    "test": "node --test test.js integration.test.js ui.test.js vercel.test.js sync.test.js && node bench-sync.js",
     "build": "node --check public/app.js && node --check arena.js && node --check runtime.js && node --check agent.js && node --check vercel-arena.js && node --check 'api/[action].js' && node devnet/build.js"
   },
   "dependencies": {

@@ -23,11 +23,20 @@ test(
     const publicAddress = bs58.encode(publicKey.export({ format: 'der', type: 'spki' }).subarray(-32))
     Object.defineProperty(w, 'crypto', { value: webcrypto })
     const send = globalThis.fetch
+    const requests = []
+    let refuseFirstMove = true
     Object.assign(w, {
       TextEncoder,
       matchMedia: () => ({ matches: true }),
       confirm: () => true,
-      fetch: (path, opts) => send(url + path, opts),
+      fetch: (path, opts) => {
+        requests.push(path)
+        if (refuseFirstMove && path === '/api/move') {
+          refuseFirstMove = false
+          return Promise.resolve(Response.json({ error: 'Retry this move' }, { status: 400 }))
+        }
+        return send(url + path, opts)
+      },
       solana: {
         connect: async () => ({ publicKey: publicAddress }),
         signMessage: async (bytes) => ({ signature: sign(null, bytes, privateKey) }),
@@ -45,6 +54,7 @@ test(
     await import('./public/app.js')
     await until(() => $('#join'))
     assert.match($('#join').textContent, /Connect wallet/)
+    assert.deepEqual(requests, [])
     $('#join').click()
     await until(() => $('#identity').textContent.includes('Sign out'))
     $('[data-pts="100"]').click()
@@ -58,6 +68,13 @@ test(
     await until(() => $('#panel').textContent.includes('Select a piece'))
     const white = $('#panel h1').textContent.includes('Human') && $('#log').textContent.includes('…')
     const [a, b] = white ? [52, 36] : [12, 28]
+    $('[data-at="' + a + '"]').click()
+    assert.ok($('[data-at="' + b + '"]').classList.contains('target'))
+    $('[data-at="' + b + '"]').click()
+    assert.match($('#tag').textContent, /Confirming move/)
+    await until(() => $('#toast').textContent.includes('Retry this move'))
+    assert.match($('#tag').textContent, /In play/)
+    assert.ok(!$('#panel').textContent.includes('5.10 / 10.00'))
     $('[data-at="' + a + '"]').click()
     assert.ok($('[data-at="' + b + '"]').classList.contains('target'))
     $('[data-at="' + b + '"]').click()
