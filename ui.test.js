@@ -165,3 +165,29 @@ for (const altered of [false, true]) {
     },
   )
 }
+
+test('Devnet invite shows a board, test-only terms and a hard wallet gate', async (t) => {
+  await import('./devnet/build.js')
+  const { window: w } = new JSDOM(readFileSync('public/index.html', 'utf8'), {
+    url: 'https://cuckchess.vercel.app/?usdc=1#' + 'f'.repeat(32),
+    runScripts: 'outside-only',
+  })
+  t.after(() => w.close())
+  w.matchMedia = () => ({ matches: true })
+  let count = 0
+  w.fetch = async () => {
+    count++
+    throw Error('No wallet')
+  }
+  bindBrowser(t, w)
+  await import('./public/app.js?test=table')
+  const get = (id) => w.document.getElementById(id)
+  for (let i = 0; i < 100 && !get('usdcTitle'); i++) await wait(15)
+  assert.match(get('panel').textContent, /You’re invited/, get('panel').textContent)
+  assert.match(get('panel').textContent, /no cash value/)
+  assert.equal(get('board').querySelectorAll('[data-at]').length, 64)
+  get('cmd0').click()
+  await wait(5)
+  assert.match(get('usdcNotice').textContent, /Phantom or Solflare/)
+  assert.equal(count, 0)
+})

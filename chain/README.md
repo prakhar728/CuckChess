@@ -1,6 +1,21 @@
 # CuckChess escrow and x402 experiment
 
-This is an opt-in development path. The regular browser queues still use the PostgreSQL practice ledger. Nothing in this module accepts real USDC. The on-chain program only accepts a six-decimal SPL practice mint derived from the program itself. Anyone can mint practice tokens with the faucet.
+The ordinary queues use practice credits. Two separate Solana builds exercise settlement with valueless tokens. The default build uses its own faucet mint. The private table uses Circle’s Solana Devnet test mint. Neither deployment handles mainnet assets.
+
+## Private Devnet table
+
+The [Devnet program](https://explorer.solana.com/address/85PBmtYCPXipYqycvw1vU8qeeM7rCk4vK65h6xFsDyky?cluster=devnet) uses the `devnet-usdc` feature, disables both faucet instructions and pins mint `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` with six decimals. The server and client check the Solana Devnet genesis hash. Use only disposable test wallets.
+
+The app builds wallet instructions locally. Its custom x402 flow uses an HTTP 402 challenge and cumulative batch vouchers up to 5 extra test USDC per side. The move signature binds the room, deadline, move number and UCI move. The referee checks legality and signs the result. The contract verifies the final cumulative authorizations, enforces the cap and pays only the two wallet owners. The referee can misreport the chess outcome or withhold service. There is no independent on-chain chess engine or external x402 facilitator. The program is upgradeable and unaudited. Settlement and timeout refunds require a submitted transaction. Solana transaction fees and rent do not count toward the pot or get reimbursed.
+
+Run the commands below from the repository root after installing both sets of Node dependencies. Use a dedicated test payer at `target/deploy/test-payer.json`. The GitHub workflow shows the complete loopback validator setup, including the synthetic mint. Never use a real wallet.
+
+- `cargo build-sbf --arch v3 --sbf-out-dir target/usdc -- --features devnet-usdc --locked` builds the program.
+- `node chain/test-usdc.js local` checks deposits, cancellation, moves, settlement, the receipt and balances on the local validator.
+- `node chain/test-usdc.js preflight` uses the hosted site, two disposable wallets and a disposable Devnet faucet recipient at `target/deploy/usdc-test.json`. It creates profiles and a private invite and prepares a transaction without submitting it.
+- `node chain/test-usdc.js devnet` requires 20 free Circle Devnet USDC in the faucet recipient and Devnet SOL in the test payer. It uses two test seats persisted under the ignored `target/deploy` directory. It submits real Devnet transactions through the same program as the browser, with Vercel refereeing. It checks a cancellation, then a four-ply checkmate, the receipt and exact final balances.
+
+The rest of this document describes the separate practice mint.
 
 ## Verify the public match
 

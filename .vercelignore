@@ -12,3 +12,5 @@
 !runtime.js
 !agent.js
 !vercel-arena.js
+!devnet
+!devnet/**

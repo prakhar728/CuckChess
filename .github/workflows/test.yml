@@ -63,14 +63,17 @@ jobs:
           echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
       - run: npm ci --ignore-scripts && npm ci --prefix chain --ignore-scripts
       - run: cargo test --locked
+      - run: cargo test --locked --features devnet-usdc
       - run: cargo build-sbf --arch v0 -- --locked
       - run: npm --prefix chain test
       - run: npm --prefix chain run demo
       - name: Compile SBPF v3 and run a local validator match
         run: |
           cargo build-sbf --arch v3 --sbf-out-dir target/v3 -- --locked
+          cargo build-sbf --arch v3 --sbf-out-dir target/usdc -- --features devnet-usdc --locked
           solana-keygen new --silent --no-bip39-passphrase -o target/deploy/test-payer.json
-          solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/v3/cuckchess.so --quiet &
+          node chain/local-usdc.js "$(solana-keygen pubkey target/deploy/test-payer.json)"
+          solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/v3/cuckchess.so --bpf-program 85PBmtYCPXipYqycvw1vU8qeeM7rCk4vK65h6xFsDyky target/usdc/cuckchess.so --account 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU target/local-usdc.json --quiet &
           validator=$!
           trap 'kill "$validator" || true' EXIT
           for attempt in {1..60}; do
@@ -80,3 +83,4 @@ jobs:
           done
           npm --prefix chain run demo:local
           node chain/verify-devnet.js --local
+          node chain/test-usdc.js local

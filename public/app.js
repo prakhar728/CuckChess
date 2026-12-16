@@ -570,6 +570,11 @@ function setup() {
         'beforeend',
         '<a class="proofLink" href="/#devnet" target="_blank" rel="noopener">Replay the Devnet settlement ↗</a>',
       )
+    if (!room && pollingOnly)
+      $('panel').insertAdjacentHTML(
+        'beforeend',
+        '<a class="usdcLink" href="/?usdc=1">Play a friend · Devnet USDC ↗</a>',
+      )
     if ($('ranked'))
       $('ranked').onclick = () => {
         ranked = !ranked
@@ -1246,6 +1251,30 @@ async function devnetReplay() {
 }
 
 async function init() {
+  if (inviteParams.get('usdc') === '1') {
+    document.querySelector('.wallet').hidden = true
+    $('panel').innerHTML = title('Devnet USDC', 'Loading the private table…')
+    try {
+      const { mount } = await import('./usdc.js')
+      mount({
+        button,
+        title,
+        toast,
+        copy,
+        drawBoard: (position, player, focus, reversed, enabled) => {
+          game = position
+          side = enabled ? player : null
+          flipped = reversed
+          selected = focus
+          draw(game)
+        },
+      })
+    } catch {
+      $('panel').innerHTML =
+        title('Table unavailable', 'Reload this page to retry.') + '<a href="/">Back to arena</a>'
+    }
+    return
+  }
   if (location.hash === '#devnet') {
     try {
       await devnetReplay()

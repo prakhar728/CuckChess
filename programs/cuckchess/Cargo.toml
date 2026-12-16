@@ -10,6 +10,7 @@ name = "cuckchess"
 
 [features]
 default = []
+devnet-usdc = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []

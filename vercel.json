@@ -12,7 +12,7 @@
       "headers": [
         {"key":"X-Content-Type-Options","value":"nosniff"},
         {"key":"Referrer-Policy","value":"no-referrer"},
-        {"key":"Content-Security-Policy","value":"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}
+        {"key":"Content-Security-Policy","value":"default-src 'self'; connect-src 'self' https://api.devnet.solana.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}
       ]
     }
   ]

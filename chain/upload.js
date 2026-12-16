@@ -10,12 +10,15 @@ import {
   TransactionInstruction,
 } from '@solana/web3.js'
 import assert from 'node:assert/strict'
-import { PROGRAM } from './client.js'
+import { PROGRAM as PRACTICE } from './client.js'
+const usdc = process.argv.includes('--devnet-usdc')
+const PROGRAM = usdc ? new PublicKey('85PBmtYCPXipYqycvw1vU8qeeM7rCk4vK65h6xFsDyky') : PRACTICE
+const bufferKey = usdc ? 'usdc-buffer' : 'upload-v3'
 const file = (n) => readFileSync(new URL('../target/deploy/' + n, import.meta.url))
 const signer = (n) => Keypair.fromSecretKey(Buffer.from(JSON.parse(file(n + '.json'))))
 const payer = signer('test-payer'),
-  buffer = signer('upload-v3').publicKey
-const binary = file('../v3/cuckchess.so')
+  buffer = signer(bufferKey).publicKey
+const binary = file(usdc ? '../usdc/cuckchess.so' : '../v3/cuckchess.so')
 const loader = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111')
 const connection = new Connection('https://api.devnet.solana.com', {
   commitment: 'confirmed',
@@ -35,7 +38,7 @@ assert.equal(
   await retry(() => connection.getGenesisHash()),
   'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
 )
-assert.ok(PROGRAM.equals(signer('cuckchess-keypair').publicKey))
+assert.ok(PROGRAM.equals(signer(usdc ? 'usdc-program' : 'cuckchess-keypair').publicKey))
 assert.equal(binary.readUInt32LE(48), 3, 'Expected SBPF v3')
 if (process.argv.includes('--init')) {
   const [existing, program] = await retry(() => connection.getMultipleAccountsInfo([buffer, PROGRAM]))
@@ -65,7 +68,7 @@ if (process.argv.includes('--init')) {
         data: Buffer.alloc(4),
       }),
     )
-    create.sign(payer, signer('upload-v3'))
+    create.sign(payer, signer(bufferKey))
     console.log(
       'Buffer',
       await retry(() =>

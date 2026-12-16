@@ -1,9 +1,13 @@
-//! Test-only two-player settlement. The only accepted asset is the program's
-//! freely mintable six-decimal practice token. The referee adjudicates chess.
+//! Test-only settlement. Separate program IDs pin the practice and Devnet USDC builds.
 #![allow(unexpected_cfgs, deprecated)]
 use anchor_lang::{prelude::*, solana_program::sysvar::instructions};
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 
+#[cfg(feature = "devnet-usdc")]
+declare_id!("85PBmtYCPXipYqycvw1vU8qeeM7rCk4vK65h6xFsDyky");
+#[cfg(feature = "devnet-usdc")]
+const TEST_USDC: Pubkey = pubkey!("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
+#[cfg(not(feature = "devnet-usdc"))]
 declare_id!("HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3");
 const UNIT: u64 = 1_000_000;
 const ENTRY: u64 = 5 * UNIT;
@@ -25,10 +29,12 @@ pub mod cuckchess {
     use super::*;
 
     pub fn init_test_mint(_ctx: Context<InitMint>) -> Result<()> {
+        require!(!cfg!(feature = "devnet-usdc"), Problem::Terms);
         Ok(())
     }
 
     pub fn faucet(ctx: Context<Faucet>) -> Result<()> {
+        require!(!cfg!(feature = "devnet-usdc"), Problem::Terms);
         let accounts = MintTo {
             mint: ctx.accounts.mint.to_account_info(),
             to: ctx.accounts.destination.to_account_info(),
@@ -333,12 +339,20 @@ pub struct Faucet<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+fn allowed_mint(mint: &Account<Mint>) -> bool {
+    #[cfg(feature = "devnet-usdc")]
+    let accepted = TEST_USDC;
+    #[cfg(not(feature = "devnet-usdc"))]
+    let accepted = Pubkey::find_program_address(&[b"practice"], &crate::ID).0;
+    mint.key() == accepted && mint.decimals == 6
+}
+
 #[derive(Accounts)]
 #[instruction(id:[u8;8])]
 pub struct Create<'info> {
     #[account(mut)]
     pub player: Signer<'info>,
-    #[account(seeds=[b"practice"],bump)]
+    #[account(constraint=allowed_mint(&mint) @ Problem::Terms)]
     pub mint: Account<'info, Mint>,
     #[account(init,payer=player,space=8+Match::INIT_SPACE,seeds=[b"match",player.key().as_ref(),&id],bump)]
     pub game: Account<'info, Match>,

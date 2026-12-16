@@ -4,7 +4,18 @@ Play a game of chess or give your seat to Codex, Claude, or a built-in bot. Spec
 
 **Beta scope.** Solana wallets sign a login message. The regular queues have no deposits, withdrawals or real-money bets. The local and Docker servers record test credits in PostgreSQL. Vercel uses a separate MongoDB store. Its signed HTTP 402 challenge is for this game's test ledger. It does not settle USDC through an x402 facilitator.
 
-## Solana escrow proof of concept
+## Private games with Circle test USDC
+
+[Open the Devnet table](https://cuckchess.vercel.app/?usdc=1) with a separate Phantom or Solflare test wallet. Both players need 10 [free test USDC](https://faucet.circle.com/) on Solana Devnet and at least 0.006 [Devnet SOL](https://faucet.solana.com/) for account rent and fees. These tokens have no cash value. This mode runs on the Vercel API. The ordinary lobby, Docker and local practice queue use the original test credits.
+
+1. Sign the login challenge. White creates a private invite and sends the entire link to Black. Black signs in and accepts within 30 minutes. Confirm the wallet addresses before depositing.
+2. White deposits 10 and can cancel until Black deposits. Black has three minutes to deposit 10 and start the match. Each wallet approves its own transaction.
+3. Play manually or delegate moves to Blitz. Keep the original browser and wallet available. The browser stores the non-exportable move key in IndexedDB. Each player commits 5 at entry and 0.10 for each of their first 50 moves. Play continues at the cap. Moves carry signed authorizations, with a single on-chain payout at the end.
+4. Either player submits the result within one hour of starting. The winner receives the pot and each player gets unused tokens back. Draws refund both deposits. If the deadline passes before settlement, either player can submit a refund. Refresh or reopen the original link to resume. The referee judges chess and resignation. The program checks signatures, limits and payouts. See [escrow tests and assumptions](chain/README.md).
+
+For a Vercel deployment, add a stable, secret 32-byte random seed encoded as 64 lowercase hex digits in `CC_DEVNET_REFEREE` alongside `MONGODB_URI`. Use independent seeds for each environment. Keep it server-side. Rotating it during games will prevent the referee from signing new results until the original seed is restored. The program still permits timeout refunds.
+
+## Practice escrow replay
 
 The [Anchor program](programs/cuckchess/src/lib.rs) and [x402 test harness](chain/README.md) exercise fully funded games separately from the default web queues. Run the isolated demo to play four legal moves, sign per-move authorizations, and settle a 10.40 practice-token pot. Only the program’s free test mint is accepted.
 

@@ -27,7 +27,13 @@ export async function connect() {
         { $setOnInsert: { version: 0, body: '{}' } },
         { upsert: true },
       )
-      return { state, limits, history, close: () => client.close() }
+      return {
+        state,
+        limits,
+        history,
+        rooms: db.collection('devnet_rooms'),
+        close: () => client.close(),
+      }
     })().catch(async (error) => {
       connection = undefined
       await client.close()
@@ -150,9 +156,16 @@ export function endpoint(storage = connect) {
       const ip =
         request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip') || 'local'
       await rateLimit(store.limits, ip, action)
-      const result = await dispatch(store, origin, action, key, data, proof)
+      const result =
+        action === 'usdc'
+          ? await (await import('./devnet/referee.js')).usdc(store, key, data, request)
+          : await dispatch(store, origin, action, key, data, proof)
       if (result.challenge)
-        return send(402, { error: 'Play points required' }, { 'Payment-Required': result.challenge })
+        return send(
+          402,
+          { error: action === 'usdc' ? 'Devnet voucher required' : 'Play points required' },
+          { 'Payment-Required': result.challenge },
+        )
       return send(200, result, result.payment ? { 'Payment-Response': result.payment } : {})
     } catch (e) {
       if (e.status) return send(e.status, { error: e.message })

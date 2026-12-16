@@ -900,3 +900,24 @@ progress {
   font-size: 14px;
   font-weight: 600;
 }
+.usdcLink {
+  display: block;
+  color: var(--ink);
+  background: var(--light);
+  border: 1.5px solid;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 12px;
+  text-align: center;
+  text-decoration: none;
+  margin-top: 15px;
+}
+.usdcLink:hover {background:var(--gold)}
+#panel .usdcFacts {margin: 20px 0 10px;border-block:1px solid #18241f30;padding:8px 0}
+.usdcFacts .row {padding:6px 0;font-size:14px}
+#panel .usdcFoot {margin-top: 20px; font-size: 12px; display:flex;justify-content:space-between; gap:10px;flex-wrap:wrap}
+.usdcFoot a, #panel .caption a {color:var(--ink)}
+#usdcNotice {overflow-wrap:anywhere;color:#913815}
+#usdcNotice:empty {display:none}
+#usdcTitle {font-size:clamp(29px,3vw,41px)}
