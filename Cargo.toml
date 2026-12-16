@@ -1,0 +1,10 @@
+[workspace]
+members = ["programs/cuckchess"]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+[profile.dev]
+debug = 0

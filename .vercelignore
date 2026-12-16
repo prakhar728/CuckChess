@@ -1,0 +1,16 @@
+*
+!public
+!public/**
+!api
+!api/**
+!package.json
+!package-lock.json
+!vercel.json
+!arena.js
+!players.js
+!identity.js
+!runtime.js
+!agent.js
+!vercel-arena.js
+!devnet
+!devnet/**

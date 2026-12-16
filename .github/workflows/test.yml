@@ -1,0 +1,86 @@
+name: Beta checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 4s --health-timeout 3s --health-retries 10
+      mongo:
+        image: mongo:8.0
+        ports: ['27017:27017']
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+          CC_TEST_LOCAL_MONGO: '1'
+      - run: docker compose --env-file .env.example config --quiet
+      - run: docker build -t cuckchess:ci .
+      - name: Boot the complete beta and check its public routes
+        run: |
+          docker compose --env-file .env.example up --build --wait --wait-timeout 90
+          curl --fail --silent http://127.0.0.1:4173/healthz | grep '"ok":true'
+          curl --fail --silent http://127.0.0.1:4173/ | grep CuckChess
+          curl --fail --silent -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:4173/api/session | grep -q '"passes":5'
+      - name: Stop containers
+        if: always()
+        run: docker compose --env-file .env.example down
+  escrow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            chain/package-lock.json
+      - name: Install Solana build tools
+        run: |
+          curl --fail --location --retry 3 https://github.com/anza-xyz/agave/releases/download/v4.3.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$RUNNER_TEMP/solana.tar.bz2"
+          echo "5c9599d7fa397375df69d58e8d4f550ee45463dd6d1ecad9e5a1f053ce8e0933  $RUNNER_TEMP/solana.tar.bz2" | sha256sum --check
+          tar -xjf "$RUNNER_TEMP/solana.tar.bz2" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
+      - run: npm ci --ignore-scripts && npm ci --prefix chain --ignore-scripts
+      - run: cargo test --locked
+      - run: cargo test --locked --features devnet-usdc
+      - run: cargo build-sbf --arch v0 -- --locked
+      - run: npm --prefix chain test
+      - run: npm --prefix chain run demo
+      - name: Compile SBPF v3 and run a local validator match
+        run: |
+          cargo build-sbf --arch v3 --sbf-out-dir target/v3 -- --locked
+          cargo build-sbf --arch v3 --sbf-out-dir target/usdc -- --features devnet-usdc --locked
+          solana-keygen new --silent --no-bip39-passphrase -o target/deploy/test-payer.json
+          node chain/local-usdc.js "$(solana-keygen pubkey target/deploy/test-payer.json)"
+          solana-test-validator --ledger target/test-ledger --bind-address 127.0.0.1 --rpc-port 16899 --faucet-port 16901 --mint "$(solana-keygen pubkey target/deploy/test-payer.json)" --bpf-program HAhDniNzfPwKsHfFE9Rp4A8BaA59azopDEDPq9rWMEh3 target/v3/cuckchess.so --bpf-program 85PBmtYCPXipYqycvw1vU8qeeM7rCk4vK65h6xFsDyky target/usdc/cuckchess.so --account 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU target/local-usdc.json --quiet &
+          validator=$!
+          trap 'kill "$validator" || true' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:16899/health 2>/dev/null | grep -q ok; then break; fi
+            kill -0 "$validator" || exit 1
+            sleep 1
+          done
+          npm --prefix chain run demo:local
+          node chain/verify-devnet.js --local
+          node chain/test-usdc.js local

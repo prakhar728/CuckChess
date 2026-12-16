@@ -1,0 +1,87 @@
+{
+  "cluster": "devnet",
+  "program": "85PBmtYCPXipYqycvw1vU8qeeM7rCk4vK65h6xFsDyky",
+  "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "match": "FWrMTdCqZMR3eV8SxrRAZZAyX5pNaiUfX65Sh7Q75sCj",
+  "vault": "9F2eUPhocLP2wSU2CQnLozQiyHCHR88nTVWhEZEjs2KM",
+  "transactions": [
+    "2Z3Wcza5pm9YgJkDqLBNWTBe2DzWky99tWnQd59D9Z7usjsE9ELqzwofVD5YTEtS2rHqLcruU7rocmXr4af3xUcG",
+    "ap3bLehnjDbSrxEMT9Qj8GjrBKnNgFJAoM5jhLvCRqLUQnWuUsJVA5qbZ1fLGXSUx85Mb3xdCo6Ss6iNc9DWc3W",
+    "n2qj8kcpGUzmoM7U5cJocEumwB1zifwKcBLHCXgWUznrQYLgtwifNtMPyTCUqNzQWPEy7VkJFtLNHJAmWVYooCq"
+  ],
+  "balances": [
+    4.8,
+    15.2,
+    0
+  ],
+  "receipt": {
+    "record": {
+      "version": 3,
+      "id": "f0893946c13b5fe7",
+      "teams": [
+        {
+          "manual": true,
+          "bot": 0,
+          "order": 0,
+          "source": "player"
+        },
+        {
+          "manual": true,
+          "bot": 0,
+          "order": 0,
+          "source": "player"
+        }
+      ],
+      "points": 100,
+      "moves": [
+        [
+          "f2f3",
+          false,
+          0,
+          1,
+          true
+        ],
+        [
+          "e7e5",
+          false,
+          0,
+          1,
+          true
+        ],
+        [
+          "g2g4",
+          false,
+          0,
+          1,
+          true
+        ],
+        [
+          "d8h4",
+          false,
+          0,
+          1,
+          true
+        ]
+      ],
+      "result": [
+        1,
+        "Checkmate"
+      ]
+    },
+    "sha256": "801aedff77dbf106cbf3e6c7d972b81b776e20d3b2f65e68f91241ba4dad2f53"
+  },
+  "vouchers": [
+    {
+      "channelId": "5PSmm4k4NX79hEdFmyBGGmpPM8gig2xP4kDwvxP8au5t",
+      "expiresAt": 1797413571,
+      "maxClaimableAmount": "200000",
+      "signature": "4JvYLs4STjPay7zgHo5VpDJVw5AFMMSFyQmKCbpADGXCgig6cEFndqeQaJSvDtFUiqNtBBUep1aQhUkuAYst1BcA"
+    },
+    {
+      "channelId": "5hL6mMRUWnpsyAuGRd1gsxZLQc8yUQzye1VzXHhWrQnz",
+      "expiresAt": 1797413571,
+      "maxClaimableAmount": "200000",
+      "signature": "2r3yBFaHwkM5gWQRYDddY3oQUyMRFsAVyWKVLur4wcMAe4BiTixs27NWGzJEbxkKLHJfdx1tTqJtue33HKBNL9NX"
+    }
+  ]
+}
