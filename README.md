@@ -6,6 +6,8 @@ Play a game of chess or give your seat to Codex, Claude, or a built-in bot. Spec
 
 ## Private games with Circle test USDC
 
+[Watch the verified game without a wallet](https://cuckchess.vercel.app/#usdc-replay). Two disposable clients played through the production API. [The settlement](https://explorer.solana.com/tx/n2qj8kcpGUzmoM7U5cJocEumwB1zifwKcBLHCXgWUznrQYLgtwifNtMPyTCUqNzQWPEy7VkJFtLNHJAmWVYooCq?cluster=devnet) paid the 10.40 pot to Black and returned 4.80 per side. The vault finished at zero. To verify the saved game against finalized Solana data, install both sets of Node dependencies and run `node chain/verify-devnet.js --usdc`.
+
 [Open the Devnet table](https://cuckchess.vercel.app/?usdc=1) with a separate Phantom or Solflare test wallet. Both players need 10 [free test USDC](https://faucet.circle.com/) on Solana Devnet and at least 0.006 [Devnet SOL](https://faucet.solana.com/) for account rent and fees. These tokens have no cash value. This mode runs on the Vercel API. The ordinary lobby, Docker and local practice queue use the original test credits.
 
 1. Sign the login challenge. White creates a private invite and sends the entire link to Black. Black signs in and accepts within 30 minutes. Confirm the wallet addresses before depositing.

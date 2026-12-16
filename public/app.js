@@ -568,7 +568,7 @@ function setup() {
     if (!room)
       $('panel').insertAdjacentHTML(
         'beforeend',
-        '<a class="proofLink" href="/#devnet" target="_blank" rel="noopener">Replay the Devnet settlement ↗</a>',
+        '<a class="proofLink" href="/#usdc-replay" target="_blank" rel="noopener">Replay the Devnet settlement ↗</a>',
       )
     if (!room && pollingOnly)
       $('panel').insertAdjacentHTML(
@@ -1155,7 +1155,8 @@ window.addEventListener('focus', async () => {
 async function devnetReplay() {
   document.querySelector('.wallet').hidden = true
   $('panel').innerHTML = title('Loading replay…', 'Checking the saved receipt.')
-  const response = await fetch('/devnet.json')
+  const circle = location.hash === '#usdc-replay'
+  const response = await fetch(circle ? '/usdc-proof.json' : '/devnet.json')
   if (!response.ok) throw Error('Devnet receipt unavailable')
   const evidence = await response.json()
   const { record: r, sha256 } = evidence.receipt
@@ -1165,7 +1166,9 @@ async function devnetReplay() {
     return Array.from(new Uint8Array(raw), (n) => n.toString(16).padStart(2, '0')).join('')
   }
   // Pin this specific public demo, including its Explorer links and balances.
-  const expected = 'ddfcc266b3f6c00a7acb03d1ca37ab65d82392a2bedcf8893af154b884d4f705'
+  const expected = circle
+    ? '1e4f386411d1f2c243ad8ed046f47a915330c16a3c94b648a20ce9d336868a81'
+    : 'ddfcc266b3f6c00a7acb03d1ca37ab65d82392a2bedcf8893af154b884d4f705'
   if (evidence.cluster !== 'devnet' || r.version !== 3 || (await digest(evidence)) !== expected)
     throw Error('Invalid Devnet evidence')
   game = start(r.teams, r.points, r.id)
@@ -1180,7 +1183,9 @@ async function devnetReplay() {
     '<div class="eyebrow">Solana Devnet · Escrow demo</div>' +
     title(
       'Four moves to mate.',
-      'A scripted game with practice tokens. Each player deposited 10 and committed 5 at the start.',
+      circle
+        ? 'Two test wallets played on Solana Devnet. Each deposited 10 Circle test USDC and committed 5 at entry. These tokens have no cash value.'
+        : 'A scripted game with practice tokens. Each player deposited 10 and committed 5 at the start.',
     ) +
     '<div class="proofPot"><div class="row"><strong id="proofMove"></strong><b id="proofAmount"></b></div><p id="proofStatus"></p></div>' +
     '<div class="replay">' +
@@ -1192,10 +1197,12 @@ async function devnetReplay() {
     '">' +
     button('next', icon('right'), 'small') +
     '</div>' +
-    '<div class="formlabel">Final balances <span class="tiny">Started at 50 each</span></div><div id="proofBalances"></div>' +
-    '<p class="caption">The referee submitted both players’ last signed vouchers in one settlement. The escrow returned unused tokens and paid the pot to Black.</p>' +
+    '<div class="formlabel">Final balances <span class="tiny">Started at ' +
+    (circle ? 10 : 50) +
+    ' each</span></div><div id="proofBalances"></div>' +
+    '<p class="caption">The escrow checked both signed vouchers, returned unused tokens and paid the pot to Black.</p>' +
     '<div id="proofLinks"></div>' +
-    button('again', 'Back to arena', 'primary')
+    button('again', circle ? 'Play a friend on Devnet' : 'Back to arena', 'primary')
   const links = [
     ['Settlement', 'tx', evidence.transactions.at(-1)],
     ['Match account', 'address', evidence.match],
@@ -1245,7 +1252,7 @@ async function devnetReplay() {
     seek.stepUp()
     render()
   }
-  $('again').onclick = () => location.assign('/')
+  $('again').onclick = () => location.assign(circle ? '/?usdc=1' : '/')
   seek.oninput = render
   render()
 }
@@ -1275,7 +1282,7 @@ async function init() {
     }
     return
   }
-  if (location.hash === '#devnet') {
+  if (location.hash === '#devnet' || location.hash === '#usdc-replay') {
     try {
       await devnetReplay()
     } catch {

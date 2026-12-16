@@ -3,15 +3,21 @@ import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
 import { Connection, PublicKey } from '@solana/web3.js'
-import { PROGRAM, MINT, FEE, ata, parseMatch, settlement } from './client.js'
+import { replay as replayTable } from '../devnet/client.js'
 import { verify } from '../verify.js'
 
 const local = process.argv[2] === '--local'
+const circle = process.argv[2] === '--usdc'
+const { PROGRAM, MINT, FEE, ata, parseMatch, settlement } = circle
+  ? await import('../devnet/wire.js')
+  : await import('./client.js')
 const document = JSON.parse(
   readFileSync(
     local
       ? new URL('../target/local-receipt.json', import.meta.url)
-      : (process.argv[2] ?? new URL('../public/devnet.json', import.meta.url)),
+      : circle
+        ? new URL('../public/usdc-proof.json', import.meta.url)
+        : (process.argv[2] ?? new URL('../public/devnet.json', import.meta.url)),
   ),
 )
 assert.equal(document.cluster, local ? 'local' : 'devnet')
@@ -50,7 +56,15 @@ assert.equal(tx.meta.err, null)
 const message = tx.transaction.message
 const keys = message.staticAccountKeys
 const signed = message.compiledInstructions
-const expected = settlement({ ...match, state: 2 }, document.receipt, document.vouchers)
+const game = document.receipt.record
+assert.equal(match.id, game.id)
+const expected = circle
+  ? settlement(
+      match,
+      replayTable({ id: game.id, result: game.result, moves: game.moves.map(([move]) => move) }),
+      document.vouchers,
+    )
+  : settlement({ ...match, state: 2 }, document.receipt, document.vouchers)
 assert.equal(signed.length, expected.length)
 for (const [i, ix] of expected.entries()) {
   const observed = signed[i]
@@ -61,7 +75,7 @@ for (const [i, ix] of expected.entries()) {
     ix.keys.map((k) => k.pubkey.toBase58()),
   )
 }
-// Check the practice-mint transfers in the settlement slot, even if the
+// Check the SPL token transfers in the settlement slot, even if the
 // faucet or another player changes an account balance after this game.
 const accounts = [...match.players.map(ata), match.vault]
 const amounts = (lines) =>

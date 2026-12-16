@@ -270,7 +270,8 @@ export function mount({ button, toast, copy, drawBoard }) {
           'These test tokens have no cash value. The winner gets the pot. Unused tokens go back to each player. A draw refunds both deposits.',
         ) +
         add('Connect test wallet', login) +
-        faucets
+        faucets +
+        '<p class="caption"><a href="/#usdc-replay">Watch a settled game without a wallet ↗</a></p>'
     } else {
       const funds = text(
         short(owner) +
